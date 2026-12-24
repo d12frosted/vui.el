@@ -2849,14 +2849,21 @@ of its stream renders inside the render of another root (see
                             (assq-delete-all effect-id effects)))))))))))
 
 (defun vui--cleanup-instance-effects (instance)
-  "Run all cleanup functions for INSTANCE's effects."
-  (dolist (effect-entry (vui-instance-effects instance))
-    (let ((cleanup (cadr (cdr effect-entry))))
+  "Run all cleanup functions for INSTANCE's effects.
+One that signals goes to `vui-lifecycle-error-handler', as an error of
+`:on-unmount' does, and the rest of the unmount still runs.  Each effect
+leaves the list before its cleanup runs: when the handler signals too,
+the next unmount goes on after it."
+  (while (vui-instance-effects instance)
+    (let ((cleanup (nth 2 (pop (vui-instance-effects instance)))))
       (when (functionp cleanup)
         ;; Bind context for consistency (cleanup may call vui-set-state)
         (let ((vui--current-instance instance))
-          (funcall cleanup)))))
-  (setf (vui-instance-effects instance) nil))
+          (condition-case err
+              (funcall cleanup)
+            (error
+             (vui--handle-error 'lifecycle "effect-cleanup" err
+                                instance))))))))
 
 ;;; Refs System
 

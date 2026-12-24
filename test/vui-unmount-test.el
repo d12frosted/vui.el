@@ -336,5 +336,46 @@
             (let ((inhibit-modification-hooks t))
               (kill-buffer "*vui-rm*"))))))))
 
+(describe "an effect cleanup that signals"
+  (defvar vui-unmount-test--log nil)
+  (before-each
+    (setq vui-unmount-test--log nil)
+    (vui-defcomponent unmount-bad-cleanup ()
+      :on-unmount (push 'on-unmount vui-unmount-test--log)
+      :render (progn
+                (vui-use-effect ()
+                  (lambda () (push 'first vui-unmount-test--log)))
+                (vui-use-effect ()
+                  (lambda ()
+                    (push 'bad vui-unmount-test--log)
+                    (error "Cleanup")))
+                (vui-use-effect ()
+                  (lambda () (push 'last vui-unmount-test--log)))
+                (vui-text "x"))))
+
+  (it "does not keep the buffer from being killed"
+    (let ((vui-lifecycle-error-handler 'ignore)
+          (vui-last-error nil))
+      (save-window-excursion
+        (vui-mount (vui-component 'unmount-bad-cleanup) "*test-bad-cleanup*"))
+      (expect (kill-buffer "*test-bad-cleanup*") :to-be t)
+      (expect (get-buffer "*test-bad-cleanup*") :to-be nil)
+      (expect (sort (copy-sequence vui-unmount-test--log) #'string<)
+              :to-equal '(bad first last on-unmount))
+      (expect vui-last-error
+              :to-equal '(lifecycle (error "Cleanup")
+                                    (:component unmount-bad-cleanup
+                                     :hook "effect-cleanup")))))
+
+  (it "runs each cleanup once when the handler signals and the kill is retried"
+    (let ((vui-lifecycle-error-handler 'signal))
+      (save-window-excursion
+        (vui-mount (vui-component 'unmount-bad-cleanup) "*test-bad-cleanup*"))
+      (expect (kill-buffer "*test-bad-cleanup*") :to-throw 'error)
+      (kill-buffer "*test-bad-cleanup*")
+      (expect (get-buffer "*test-bad-cleanup*") :to-be nil)
+      (expect (sort (copy-sequence vui-unmount-test--log) #'string<)
+              :to-equal '(bad first last on-unmount)))))
+
 (provide 'vui-unmount-test)
 ;;; vui-unmount-test.el ends here
