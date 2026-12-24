@@ -133,7 +133,13 @@ When TYPE is nil, returns (ok . STRING) unchanged."
             ('sexp
              (if (string-empty-p trimmed)
                  (cons 'error "Expression cannot be empty")
-               (cons 'ok (car (read-from-string trimmed)))))
+               (let ((read (read-from-string trimmed)))
+                 ;; `read-from-string' stops after the first expression
+                 (if (string-match-p
+                      "\\`\\(?:[ \t\n\r\f]\\|;.*\\(?:\n\\|\\'\\)\\)*\\'"
+                      (substring trimmed (cdr read)))
+                     (cons 'ok (car read))
+                   (cons 'error "Text after the end of the expression")))))
             (_ (cons 'ok string))))
       (error (cons 'error (format "Parse error: %s" (error-message-string err)))))))
 

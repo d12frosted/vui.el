@@ -1326,4 +1326,15 @@
              (type-val (plist-get props :type)))
         (expect type-val :to-equal 'sexp)))))
 
+(describe "text after the expression of a sexp field"
+  (it "is an error"
+    (dolist (text '("1 2 3" "(a b) junk" "foo)" "\"a\"b" "1 ; two\n3"))
+      (expect (car (vui--field-parse-string text 'sexp)) :to-be 'error)))
+
+  (it "may be blank or a comment"
+    (dolist (case '(("  (a b)  " . (a b)) ("1 ; one" . 1) ("x\n;; y\n" . x)
+                    ("nil" . nil) ("\"a b\"" . "a b")))
+      (expect (vui--field-parse-string (car case) 'sexp)
+              :to-equal (cons 'ok (cdr case))))))
+
 ;;; vui-components-test.el ends here
