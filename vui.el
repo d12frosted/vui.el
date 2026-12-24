@@ -9225,7 +9225,8 @@ text takes in what is written there."
          (old-unkeyed (cl-remove-if (lambda (c)
                                       (vui-vnode-key (vui-instance-vnode c)))
                                     old-children))
-         (i 0))
+         ;; The old children at the current position and after it
+         (old-rest old-children))
     (goto-char (point-min))
     (dolist (vnode new-vnodes)
       (let* ((type (vui-vnode-component-type vnode))
@@ -9235,7 +9236,7 @@ text takes in what is written there."
              (props-wc (if children
                            (plist-put (copy-sequence props) :children children)
                          props))
-             (old-at-i (nth i old-children))
+             (old-at-i (pop old-rest))
              (chosen
               (if key
                   (if (and old-at-i
@@ -9245,14 +9246,11 @@ text takes in what is written there."
                                        (vui-instance-vnode old-at-i))))
                       old-at-i
                     ;; key match elsewhere: reuse the instance (preserve
-                    ;; its state) even though it moved
-                    (cl-find-if
-                     (lambda (c)
-                       (and (eq type (vui-component-def-name
-                                      (vui-instance-def c)))
-                            (equal key (vui-vnode-key
-                                        (vui-instance-vnode c)))))
-                     old-children))
+                    ;; its state) even though it moved.  Found through
+                    ;; the lookup of this render: a row added at the
+                    ;; top moves every row, and a scan for each is
+                    ;; quadratic
+                    (vui--find-matching-child instance type key 0))
                 ;; unkeyed: the old unkeyed child at the same place
                 ;; among the unkeyed children, wherever it was
                 (let ((old (pop old-unkeyed)))
@@ -9336,19 +9334,17 @@ text takes in what is written there."
               (when (overlay-buffer ov)
                 ;; an empty one stayed at P, before the new text
                 (move-overlay ov (point) (max (point) (overlay-end ov)))))))
-        (push chosen vui--new-children))
-      (setq i (1+ i)))
+        (push chosen vui--new-children)))
     ;; delete the buffer regions of any leftover (removed) old children;
     ;; not pushed to `vui--new-children', so the tail unmounts them
-    (dolist (_old (nthcdr i old-children))
+    (dolist (_old old-rest)
       (let* ((seg-len (+ (if (pop old-seps) sep-len 0)
                          (pop old-lens)))
              (p (point)))
         (vui--forget-region-fields p (+ p seg-len))
         (vui--remove-widget-overlays p (+ p seg-len))
         (vui--park-streams p (+ p seg-len))
-        (delete-region p (+ p seg-len))
-        (setq i (1+ i))))))
+        (delete-region p (+ p seg-len))))))
 
 (defun vui--component-list-seps (lengths)
   "Return whether a vstack writes a separator before each text in LENGTHS.

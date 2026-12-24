@@ -270,6 +270,12 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   widths were measured, with a =wrong-type-argument= that said nothing
   about the table.
 
+- With =vui-incremental-render= set, a row added or removed at the top of
+  a list no longer takes time in the square of its length. Each row that
+  moved was looked for among all the old ones: a row on top of 4000 took
+  over 20 times as long as a render without the flag. It now takes about
+  the same.
+
 - A component whose render function moves point re-renders in its own
   place. The new text was written at the point the render left, so a
   render that selected a window on its buffer wrote at that window's
