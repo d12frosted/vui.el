@@ -324,6 +324,11 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   so =:help-echo "tip"= sets =help-echo= and shows a tooltip, as the
   guide says. Before, the text got a =:help-echo= property that Emacs
   ignores.
+- In pixel mode, the cache of text widths no longer grows for as long as
+  Emacs runs. It kept the width of every text it measured, so a buffer
+  that shows a clock or a log added to it with each render. It is now
+  emptied when it gets large.
+
 - =vui-component= takes the arguments after its props as children, as
   the guide shows and the stacks do. Before, it read them as more
   props, so the component got no children. Like the stacks, it drops

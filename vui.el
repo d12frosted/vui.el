@@ -1242,7 +1242,15 @@ Two levels: the outer table is keyed by a buffer's `face-remapping-alist'
 \(the face context a string is measured in: `text-scale-mode' and
 `variable-pitch-mode' both live there), the inner by string content.
 Cleared wholesale by `vui--reset-text-pixel-cache' when the frame font
-changes.  See `vui--string-pixel-width'.")
+changes, and an inner table once it holds
+`vui--text-pixel-cache-limit' widths.  See `vui--string-pixel-width'.")
+
+(defvar vui--text-pixel-cache-limit 20000
+  "How many widths `vui--text-pixel-cache' keeps for one face context.
+The next width empties the table of that context.  Without a limit a
+buffer whose text keeps changing, such as a clock or a log, adds to the
+cache for as long as Emacs runs.  Well above what one page measures, so
+a page that renders again still finds its widths.")
 
 (defvar vui--space-pixel-memo nil
   "One-entry memo for `vui--space-pixel-width': (CONTEXT . WIDTH).
@@ -7499,6 +7507,10 @@ contexts."
                                vui--text-pixel-cache)))
            (key (vui--width-key str)))
       (or (gethash key table)
+          (progn
+            (when (>= (hash-table-count table) vui--text-pixel-cache-limit)
+              (clrhash table))
+            nil)
           (puthash key
                    (if vui--string-pixel-width-takes-buffer
                        ;; Two-arg form is Emacs 31+; the flag guards it
