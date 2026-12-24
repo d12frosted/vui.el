@@ -972,6 +972,7 @@ Maps boundary keys to caught errors.  Lazily initialized by
   region-start ; Marker: start of managed region (inline instances only)
   region-end   ; Marker: end of managed region (inline instances only)
   render-record ; Incremental-render bookkeeping for the root (see vui--commit-root)
+  own-contexts      ; Alist (context . value) read by its last render function call
   consumed-contexts ; Alist (context . value) read by this instance and its subtree
   r-len        ; Rendered length in chars (component-list incremental patching)
   r-streams    ; Streams in that text, each (HANDLE . LENGTH) (see vui--instance-text-length)
@@ -998,11 +999,12 @@ A component without a key matches the old child at its index among the
 unkeyed children (see `vui--find-matching-child'), so keyed children do
 not count: a keyed list that grows or shrinks moves no unkeyed sibling.")
 
-(defvar vui--consumed-contexts nil
+(defvar vui--consumed-contexts t
   "Accumulator for contexts read during the current instance's own render.
 Bound per instance by `vui--render-instance'; each `vui--consume-context'
 call pushes a (CONTEXT . VALUE) pair.  Used to decide whether an instance
-may bail out of re-rendering (its consumed context values are unchanged).")
+may skip its render, or bail out of it (its consumed context values are
+unchanged).  The symbol t outside of a render, where no read counts.")
 
 (defvar vui--new-children nil
   "Accumulator for child instances created during render.")
@@ -3072,19 +3074,24 @@ Searches up the context stack for a matching provider; returns
 \(CONTEXT . VALUE) pair is recorded so the renderer can later tell
 whether the instance still depends on the same context values."
   (let ((value (vui--lookup-context context)))
-    ;; The consumed-context record only feeds the flag-gated bailout, so
-    ;; skip the bookkeeping entirely when incremental rendering is off.
-    (when (and vui-incremental-render vui--current-instance)
+    (when (and vui--current-instance (listp vui--consumed-contexts))
       (push (cons context value) vui--consumed-contexts))
     value))
+
+(defun vui--contexts-unchanged-p (contexts)
+  "Return non-nil if every context in CONTEXTS still has its value.
+CONTEXTS is an alist (CONTEXT . VALUE).  Compared against the live
+context stack, the way `:memo' compares props: strings that differ only
+in text properties count as changed."
+  (cl-every (lambda (pair)
+              (vui--vnode-equal (cdr pair) (vui--lookup-context (car pair)) t))
+            contexts))
 
 (defun vui--instance-contexts-unchanged-p (instance)
   "Return non-nil if every context INSTANCE consumed still has its value.
 Compared against the live context stack, so a provider change above
 INSTANCE makes this nil and blocks a bailout."
-  (cl-every (lambda (pair)
-              (equal (cdr pair) (vui--lookup-context (car pair))))
-            (vui-instance-consumed-contexts instance)))
+  (vui--contexts-unchanged-p (vui-instance-consumed-contexts instance)))
 
 (defun vui-use-context (context)
   "Return the current value of CONTEXT.
@@ -6642,6 +6649,10 @@ its tree renders with it.  See `vui--render-component'."
          ;; Check should-update for re-renders
          (should-render-p (or first-render-p
                               (not should-update-fn)
+                              ;; A context it reads changed: neither props
+                              ;; nor state tell that
+                              (not (vui--contexts-unchanged-p
+                                    (vui-instance-own-contexts instance)))
                               (funcall should-update-fn props state prev-props prev-state)))
          ;; Get vtree: either fresh render or cached
          (vtree (if should-render-p
@@ -6656,6 +6667,11 @@ its tree renders with it.  See `vui--render-component'."
                                           ;; window's point.
                                           (save-excursion
                                             (funcall render-fn props state))))))
+                        ;; What it read itself, before its children render.
+                        ;; Only a `:should-update' asks for it
+                        (when (vui-component-def-should-update def)
+                          (setf (vui-instance-own-contexts instance)
+                                vui--consumed-contexts))
                         (setf (vui-instance-cached-vtree instance) new-vtree)
                         ;; Shown now, unless another load settled while
                         ;; this rendered.  A render that signals keeps
@@ -6666,6 +6682,9 @@ its tree renders with it.  See `vui--render-component'."
                   ;; Use cached vtree
                   (vui--debug-log 'render "<%s> skipped (should-update=nil)"
                                   component-name)
+                  ;; The tree it keeps was made from what it read then
+                  (setq vui--consumed-contexts
+                        (vui-instance-own-contexts instance))
                   (vui-instance-cached-vtree instance))))
     ;; The render function can unmount the tree, as a hook can
     (vui--stop-if-unmounted)
@@ -7455,6 +7474,7 @@ that."
                     (vui-instance-state instance)
                   (vui--redefined-state instance def props-wc))))
     (if (and should-update-fn
+             (vui--contexts-unchanged-p (vui-instance-own-contexts instance))
              (not (funcall should-update-fn props-wc state
                            (vui-instance-prev-props instance)
                            (vui-instance-prev-state instance)))
