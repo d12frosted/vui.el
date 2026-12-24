@@ -1690,11 +1690,11 @@ callback or with the VUI buffer current.
 
 ** Error Handling
 
-| Variable                    | Default | Description                         |
-|-----------------------------+---------+-------------------------------------|
-| =vui-lifecycle-error-handler= | warn   | Handler for lifecycle errors        |
-| =vui-event-error-handler=     | warn   | Handler for event errors            |
-| =vui-last-error=              | nil    | Last error: (TYPE ERROR CONTEXT)    |
+| Variable                      | Default | Description                                    |
+|-------------------------------+---------+------------------------------------------------|
+| =vui-lifecycle-error-handler= | warn    | Handler for lifecycle errors, effects included |
+| =vui-event-error-handler=     | warn    | Handler for event errors                       |
+| =vui-last-error=              | nil     | Last error: (TYPE ERROR CONTEXT)               |
 
 Handler values:
 - =warn= - Display warning (default)

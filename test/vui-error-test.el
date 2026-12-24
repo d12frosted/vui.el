@@ -1164,4 +1164,69 @@
         (when instance (vui-unmount instance))
         (kill-buffer "*hook-shift-nested*")))))
 
+(describe "an effect that signals"
+  (defvar vui-error-test--log nil)
+  (defvar vui-error-test--fail nil)
+  (before-each
+    (setq vui-error-test--log nil
+          vui-error-test--fail t
+          vui-last-error nil)
+    (vui-defcomponent error-effects (n)
+      :render (progn
+                (vui-use-effect (n)
+                  (push (list 'bad n) vui-error-test--log)
+                  (error "Effect %s" n))
+                (vui-use-effect (n)
+                  (push (list 'good n) vui-error-test--log)
+                  (lambda ()
+                    (push (list 'cleanup n) vui-error-test--log)
+                    (when vui-error-test--fail
+                      (error "Cleanup %s" n))))
+                (vui-text (format "n=%s" n)))))
+  (after-each
+    (setq vui-error-test--fail nil)
+    (when (get-buffer "*test-error-effects*")
+      (kill-buffer "*test-error-effects*")))
+
+  (defun vui-error-test--mount-effects ()
+    "Mount `error-effects' and return its instance."
+    (save-window-excursion
+      (vui-mount (vui-component 'error-effects :n 1) "*test-error-effects*")))
+
+  (it "goes to the handler, and the effects after it run"
+    (let* ((calls nil)
+           (vui-lifecycle-error-handler
+            (lambda (hook err instance)
+              (push (list hook (cadr err)
+                          (vui-component-def-name (vui-instance-def instance)))
+                    calls)))
+           (instance (vui-error-test--mount-effects)))
+      (expect (with-current-buffer "*test-error-effects*" (buffer-string))
+              :to-equal "n=1")
+      (expect (reverse vui-error-test--log) :to-equal '((bad 1) (good 1)))
+      (expect vui-last-error
+              :to-equal '(lifecycle (error "Effect 1")
+                                    (:component error-effects
+                                     :hook "vui-use-effect")))
+      (vui-set-props instance :n 2)
+      (expect (reverse vui-error-test--log)
+              :to-equal '((bad 1) (good 1) (bad 2) (cleanup 1) (good 2)))
+      (expect (reverse calls)
+              :to-equal '(("vui-use-effect" "Effect 1" error-effects)
+                          ("vui-use-effect" "Effect 2" error-effects)
+                          ("effect-cleanup" "Cleanup 1" error-effects)))
+      ;; It ran for these dependencies: not again
+      (setq vui-error-test--log nil)
+      (vui-rerender instance)
+      (expect vui-error-test--log :to-be nil)))
+
+  (it "signals after the other effects ran when the handler signals"
+    (let ((vui-lifecycle-error-handler 'signal))
+      (expect (condition-case err
+                  (vui-error-test--mount-effects)
+                (error (cadr err)))
+              :to-equal "Effect 1")
+      (expect (reverse vui-error-test--log)
+              :to-equal '((bad 1) (good 1))))))
+
 ;;; vui-error-test.el ends here

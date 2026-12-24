@@ -55,6 +55,8 @@
 
 (defcustom vui-lifecycle-error-handler 'warn
   "How to handle errors in lifecycle hooks (on-mount, on-update, on-unmount).
+The effects of `vui-use-effect' and their cleanups are included.  Their
+hook names are \"vui-use-effect\" and \"effect-cleanup\".
 Possible values:
   `warn'    - Display warning message (default)
   `message' - Display message in echo area
@@ -2821,8 +2823,14 @@ An effect runs with the root of its own instance's tree as
 `vui--root-instance', so a state change it makes re-renders that tree.
 That is the committed root but for a `vui-stream' row, which a rebuild
 of its stream renders inside the render of another root (see
-`vui--stream-reseat-row')."
-  (let ((effects (nreverse vui--pending-effects)))
+`vui--stream-reseat-row').
+
+An effect or a cleanup that signals goes to
+`vui-lifecycle-error-handler', and the effects after it still run.  When
+the handler signals, the first error is signalled after them.  An effect
+that failed counts as run: it runs again when its dependencies change."
+  (let ((effects (nreverse vui--pending-effects))
+        (failure nil))
     (setq vui--pending-effects nil)
     (dolist (effect effects)
       ;; An effect before this one may have unmounted the instance: the
@@ -2840,24 +2848,52 @@ of its stream renders inside the render of another root (see
           ;; rest of the render, or the effects after it, to that buffer.
           (when (functionp prev-cleanup)
             (let ((vui--current-instance instance))
-              (save-current-buffer (funcall prev-cleanup)))
+              (setq failure (vui--call-effect-fn "effect-cleanup" prev-cleanup
+                                                 instance failure)))
             ;; It is the cleanup the instance holds: an unmount that the
             ;; effect does must not call it again
             (setcar (nth 4 effect) nil))
           ;; Run new effect, capture cleanup
           ;; Bind component context so vui-set-state works in effect body
           (let* ((vui--current-instance instance)
-                 (new-cleanup (save-current-buffer (funcall effect-fn))))
+                 (new-cleanup nil))
+            (setq failure (vui--call-effect-fn
+                           "vui-use-effect"
+                           (lambda () (setq new-cleanup (funcall effect-fn)))
+                           instance failure))
             (if (eq (vui-instance-mounted-p instance) 'unmounted)
                 ;; The effect unmounted its own tree, and the unmount
                 ;; is over: only this cleans up what the effect set up
                 (when (functionp new-cleanup)
-                  (save-current-buffer (funcall new-cleanup)))
+                  (setq failure (vui--call-effect-fn "effect-cleanup" new-cleanup
+                                                     instance failure)))
               ;; Store new deps and cleanup in instance
               (let ((effects (vui-instance-effects instance)))
                 (setf (vui-instance-effects instance)
                       (cons (cons effect-id (list deps new-cleanup))
-                            (assq-delete-all effect-id effects)))))))))))
+                            (assq-delete-all effect-id effects)))))))))
+    (when failure
+      (signal (car failure) (cdr failure)))))
+
+(defun vui--call-effect-fn (hook-name fn instance failure)
+  "Call FN, an effect of INSTANCE or its cleanup, in `save-current-buffer'.
+An error in it is handled as one of the lifecycle hook HOOK-NAME.
+FAILURE is the error to signal once all the effects ran, or nil.  Return
+it, or the error the handler signals when FAILURE is nil.  Another one
+the handler signals is shown as a warning."
+  (condition-case err
+      (save-current-buffer (funcall fn))
+    (error
+     (condition-case signalled
+         (vui--handle-error 'lifecycle hook-name err instance)
+       (error
+        (if failure
+            (display-warning
+             'vui (format "VUI %s failed: %s" hook-name
+                          (error-message-string signalled))
+             :warning)
+          (setq failure signalled))))))
+  failure)
 
 (defun vui--cleanup-instance-effects (instance)
   "Run all cleanup functions for INSTANCE's effects.
