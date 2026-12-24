@@ -1280,13 +1280,16 @@
   (dolist (incremental '(nil t))
     (dolist (type '(async-memo-leaf async-memo-parent async-never-updates))
       (it (format "shows the data (%s, incremental %s)" type incremental)
-        (let ((vui-incremental-render incremental))
+        ;; Not inside `expect': on Emacs 29 it replaces a :type written in
+        ;; it (`oclosure-lambda' does)
+        (let ((vui-incremental-render incremental)
+              (in-list (vui-component 'async-memo-list :type type)))
           (expect (vui-hooks-test--settle
                    (vui-component type)
                    (lambda () (funcall vui-hooks-test--resolve "data")))
                   :to-equal "ready data")
           (expect (vui-hooks-test--settle
-                   (vui-component 'async-memo-list :type type)
+                   in-list
                    (lambda () (funcall vui-hooks-test--resolve "data")))
                   :to-match "ready data"))))
 
