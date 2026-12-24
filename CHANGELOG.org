@@ -347,6 +347,10 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   all of an item: an update of the last item left behind the text
   typed into it.
 
+- A =vui-sexp-field= with text after its expression shows an error. It
+  took the first expression and ignored the rest, so =1 2 3= was accepted
+  as =1=. Blanks and a comment may follow the expression.
+
 - A buffer that renders while no window shows it, or while only a
   window of another width does, reflows when it is shown again in a
   window of the width it had before. Such a render (or a stream write)
