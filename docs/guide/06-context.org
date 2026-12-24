@@ -239,7 +239,8 @@ You can define and use multiple contexts:
 
 * Default Values
 
-When no provider is found, context returns the default value:
+When no provider is found, context returns the default value. A provider
+that provides nil is a provider: its consumers get nil, not the default.
 
 #+begin_src elisp
 (vui-defcontext optional-data "default-value")

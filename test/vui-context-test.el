@@ -179,6 +179,43 @@ theme reader."
   :on-mount (funcall hook)
   :render (vui-text "runner"))
 
+(describe "a provider of nil"
+  (before-each
+    (vui-defcontext nilable t)
+    (vui-defcomponent context-nilable-leaf ()
+      :render (vui-text (format "%s %s" (use-nilable)
+                                (vui-use-context nilable-context))))
+    (vui-defcomponent context-nilable-app (outer)
+      :render (vui-vstack
+               (vui-component 'context-nilable-leaf)
+               (nilable-provider outer
+                 (vui-vstack
+                  (vui-component 'context-nilable-leaf)
+                  (nilable-provider 'inner
+                    (vui-component 'context-nilable-leaf)))))))
+
+  (it "gives its consumers nil, not the default or an outer value"
+    (save-window-excursion
+      (vui-mount (vui-component 'context-nilable-app :outer nil)
+                 "*test-context-nil*"))
+    (unwind-protect
+        (with-current-buffer "*test-context-nil*"
+          (expect (buffer-string)
+                  :to-equal "t t\nnil nil\ninner inner"))
+      (kill-buffer "*test-context-nil*")))
+
+  (it "hides a provider above it"
+    (vui-defcomponent context-nilable-nested ()
+      :render (nilable-provider 'outer
+                (nilable-provider nil
+                  (vui-component 'context-nilable-leaf))))
+    (save-window-excursion
+      (vui-mount (vui-component 'context-nilable-nested) "*test-context-nil*"))
+    (unwind-protect
+        (with-current-buffer "*test-context-nil*"
+          (expect (buffer-string) :to-equal "nil nil"))
+      (kill-buffer "*test-context-nil*"))))
+
 (describe "a tree mounted from a hook"
   (it "does not see the context values of the tree it is mounted from"
     (let ((vui-render-delay nil))

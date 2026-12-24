@@ -3061,11 +3061,15 @@ A child can be a list of vnodes, as in `vui-fragment'." name)
 
 (defun vui--lookup-context (context)
   "Return CONTEXT's current value from the context stack, or its default.
-Pure lookup with no side effects (does not record consumption)."
-  (or (cl-loop for binding in vui--context-stack
-               when (eq (vui-context-binding-context binding) context)
-               return (vui-context-binding-value binding))
-      (vui-context-default-value context)))
+Pure lookup with no side effects (does not record consumption).
+The default is for no provider at all: one that provides nil gives nil."
+  (let ((binding (cl-loop for binding in vui--context-stack
+                          when (eq (vui-context-binding-context binding)
+                                   context)
+                          return binding)))
+    (if binding
+        (vui-context-binding-value binding)
+      (vui-context-default-value context))))
 
 (defun vui--consume-context (context)
   "Get the current value of CONTEXT and record that it was consumed.
