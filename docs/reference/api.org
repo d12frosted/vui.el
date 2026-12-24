@@ -1225,7 +1225,9 @@ Render a list of items with proper reconciliation.
 
 - ITEMS :: List of items to render
 - RENDER-FN :: =(lambda (item) vnode)= - renders each item
-- KEY-FN :: =(lambda (item) key)= - extracts key (default: identity). Optional;
+- KEY-FN :: =(lambda (item) key)= - extracts key. Without it a row keeps
+  the =:key= that RENDER-FN gives it, and the item itself is the key of a
+  row that has none. Optional;
   a keyword in this position starts the options instead, so passing an
   explicit nil before keyword options is not required.
 - =:vertical= :: If non-nil (default t), returns a =vstack=; otherwise returns an =hstack=

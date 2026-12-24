@@ -584,6 +584,11 @@ For efficient updates, provide a key function:
 
 The key function returns a unique identifier for each item.
 
+Without a key function, a =:key= on the row itself works as well, and a
+row with neither is keyed by its item. An item that changes is then a new
+row, and its component loses its state, so give the rows of changing data
+a key of their own. When there are both, the key function wins.
+
 ** With Indentation
 
 Lists properly inherit indent from parent containers, or you can set it directly:

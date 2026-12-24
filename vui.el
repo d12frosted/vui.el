@@ -2184,8 +2184,9 @@ RENDER-FN is called with each item and should return a vnode.
 
 ARGS may start with an optional positional KEY-FN, followed by
 keyword options.  KEY-FN extracts a unique key from each item
-\(default: the item itself); since a keyword is never a valid key
-function, a keyword in that position simply starts the options:
+\(default: the `:key' the row has, or else the item itself); since a
+keyword is never a valid key function, a keyword in that position
+simply starts the options:
 
   :vertical BOOL - if non-nil (default t), returns a vstack;
                    otherwise returns an hstack
@@ -2232,15 +2233,18 @@ Usage:
   "Build the vnode for `vui-list'.
 ITEMS, RENDER-FN, KEY-FN, VERTICAL, INDENT, SPACING, FACE, KEYMAP as
 in `vui-list'."
-  (let* ((key-fn (or key-fn #'identity))
-         (children (let ((result nil))
+  (let* ((children (let ((result nil))
                      (dolist (item items (nreverse result))
-                       (let* ((key (funcall key-fn item))
+                       (let* ((key (if key-fn (funcall key-fn item) item))
                               (vnode (funcall render-fn item)))
                          ;; Skip nil vnodes entirely
                          (when vnode
-                           ;; Set key on the vnode if it supports it
-                           (when (vui-vnode-p vnode)
+                           ;; Set key on the vnode if it supports it.
+                           ;; The item is only the key of a row that
+                           ;; has none: `:key' in RENDER-FN names it
+                           (when (and (vui-vnode-p vnode)
+                                      (or key-fn
+                                          (null (vui-vnode-key vnode))))
                              (setf (vui-vnode-key vnode) key))
                            (push vnode result)))))))
     (if vertical

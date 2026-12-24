@@ -2380,4 +2380,42 @@
                     :to-equal (window-width (selected-window))))
         (kill-buffer "*test-ww3*")))))
 
+(describe "the keys of the rows of vui-list"
+  (defun vui-layout-test--list-keys (list)
+    "Return the keys of the rows of LIST, a vnode from `vui-list'."
+    (mapcar #'vui-vnode-key (vui-vnode-vstack-children list)))
+
+  (it "are those the rows have, or the items"
+    (expect (vui-layout-test--list-keys
+             (vui-list '((1 . "a") (2 . "b") (nil . "c"))
+                       (lambda (item)
+                         (vui-component 'any :key (car item)))))
+            :to-equal '(1 2 (nil . "c"))))
+
+  (it "are those of the key function when there is one"
+    (expect (vui-layout-test--list-keys
+             (vui-list '((1 . "a") (2 . "b"))
+                       (lambda (item) (vui-component 'any :key (car item)))
+                       #'cdr))
+            :to-equal '("a" "b")))
+
+  (it "keep the state of a row whose item changed"
+    (vui-defcomponent list-key-row (label)
+      :state ((count 0))
+      :render (vui-text (format "%s=%d" label count)))
+    (vui-defcomponent list-key-app (items)
+      :render (vui-list items (lambda (item)
+                                (vui-component 'list-key-row
+                                  :key (car item) :label (cdr item)))))
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component 'list-key-app
+                                                :items '((1 . "old")))
+                                 "*test-list-key*"))))
+      (unwind-protect
+          (with-current-buffer "*test-list-key*"
+            (vui-set-state :count 3 (car (vui-instance-children instance)))
+            (vui-set-props instance :items '((1 . "new")))
+            (expect (buffer-string) :to-equal "new=3"))
+        (kill-buffer "*test-list-key*")))))
+
 ;;; vui-layout-test.el ends here
