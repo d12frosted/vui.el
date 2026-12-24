@@ -1733,5 +1733,42 @@ The render gets a copy of STREAM, with the same items."
               (expect (get-text-property (point-min) 'face) :to-equal 'success))
           (kill-buffer "*memo-ws-sface*"))))))
 
+(describe "incremental rendering of rows that shift"
+  (it "does not look through all the rows for each one that moved"
+    ;; Each row finds its instance through a hash of keys, so the work
+    ;; is in proportion to the rows
+    (vui-defcomponent incremental-shift-row (i)
+      :memo t
+      :render (vui-text (format "row %s" i)))
+    (vui-defcomponent incremental-shift-rows (items)
+      :render (vui-list items (lambda (i)
+                                (vui-component 'incremental-shift-row :i i))))
+    (let* ((vui-incremental-render t)
+           (rows 60)
+           (instance (save-window-excursion
+                       (vui-mount (vui-component 'incremental-shift-rows
+                                                 :items (number-sequence 1 rows))
+                                  "*test-incremental-shift*")))
+           (reads 0)
+           (count (lambda (&rest _) (cl-incf reads))))
+      (unwind-protect
+          (with-current-buffer "*test-incremental-shift*"
+            (vui-set-props instance :items (number-sequence 1 rows))
+            (let ((old (vui-instance-children instance)))
+              (cl-letf* ((find (symbol-function 'cl-find-if))
+                         ((symbol-function 'cl-find-if)
+                          (lambda (pred seq &rest args)
+                            (apply find (lambda (x) (funcall count) (funcall pred x))
+                                   seq args))))
+                (vui-set-props instance :items (number-sequence 0 rows)))
+              (expect reads :to-be-less-than rows)
+              ;; The rows that moved kept their instances
+              (expect (cl-every #'eq old (cdr (vui-instance-children instance)))
+                      :to-be-truthy))
+            (expect (buffer-string)
+                    :to-equal (mapconcat (lambda (i) (format "row %s" i))
+                                         (number-sequence 0 rows) "\n")))
+        (kill-buffer "*test-incremental-shift*")))))
+
 (provide 'vui-incremental-test)
 ;;; vui-incremental-test.el ends here
