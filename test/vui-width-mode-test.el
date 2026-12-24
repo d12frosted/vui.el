@@ -1048,5 +1048,19 @@ bites; the tests just have to respect it."
                     (vui-text "c") (vui-text "d")))))
         (expect (vui-test--line-px out) :to-equal '(70 70))))))
 
+(describe "the size of the pixel width cache"
+  (after-each (vui--reset-text-pixel-cache))
+
+  (it "stays within its limit, and the widths stay right"
+    (vui--reset-text-pixel-cache)
+    (let ((vui--text-pixel-cache-limit 10))
+      (dotimes (i 100)
+        (let ((text (make-string (1+ (% i 37)) ?x)))
+          (expect (vui--string-pixel-width (format "%s%d" text i))
+                  :to-equal (string-pixel-width (format "%s%d" text i)))
+          (expect (hash-table-count (gethash face-remapping-alist
+                                             vui--text-pixel-cache))
+                  :not :to-be-greater-than 10))))))
+
 (provide 'vui-width-mode-test)
 ;;; vui-width-mode-test.el ends here
