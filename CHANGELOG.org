@@ -244,6 +244,10 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   and a button with =:max-width= measures its label in the face it is
   shown with, so a bold button fits too.
 
+- A provider of nil gives its consumers nil. The lookup took nil for no
+  provider, and gave them the default of the context, so a flag that is
+  on by default could not be turned off.
+
 - A =vui-box= aligns a child of several lines, such as a vstack or a
   table, as one block. It aligned the child as if it were one long
   line: =:right= and =:center= moved only the first line, so a table
