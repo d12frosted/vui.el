@@ -258,6 +258,13 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   ended short). New items of a stream in the box start at the same
   column.
 
+- An error in a =vui-use-effect= body, or in its cleanup when it runs
+  again, goes to =vui-lifecycle-error-handler=, and the effects after it
+  still run. Before, it went out of the render, whatever the handler was,
+  and the other effects of that render never ran. Set the handler to
+  =signal= to still get the error where the render was asked for. An
+  effect that failed runs again when its dependencies change.
+
 - A =vui-table= =:header= that is not a string, such as a vnode,
   signals an error that names the column. It crashed while the column
   widths were measured, with a =wrong-type-argument= that said nothing

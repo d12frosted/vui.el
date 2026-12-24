@@ -109,6 +109,10 @@ Error boundaries only catch errors in their children:
 * Lifecycle Error Handling
 
 Errors in =:on-mount=, =:on-update=, and =:on-unmount= are caught automatically.
+So are errors in the body of a =vui-use-effect= and in its cleanup: the
+other effects still run, and the one that failed runs again when its
+dependencies change. The handler gets ="vui-use-effect"= or
+="effect-cleanup"= as the hook name.
 
 ** Default Behavior
 

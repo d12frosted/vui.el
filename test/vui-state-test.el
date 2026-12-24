@@ -634,6 +634,8 @@
 
   (it "gives the caller the error of the render when an asked re-render fails too"
     (let ((vui-render-delay nil)
+          ;; The error of an effect fails the render only then
+          (vui-lifecycle-error-handler 'signal)
           (bad nil))
       (vui-defcomponent reentrant-bad-asked (go)
         :render (if go (error "Asked") (vui-text "bad")))
@@ -665,6 +667,12 @@
 
   (it "leaves the re-renders a failing mount asked for to the render around it"
     (let ((vui-render-delay nil)
+          ;; The effect fails its mount, the hook that mounts only warns
+          (vui-lifecycle-error-handler
+           (lambda (hook err _instance)
+             (if (equal hook "vui-use-effect")
+                 (signal (car err) (cdr err))
+               (display-warning 'vui (error-message-string err)))))
           (failed nil))
       (vui-defcomponent reentrant-inner-failing ()
         :state ((n 0))
@@ -676,8 +684,8 @@
                       (error "Inner")))
                   (vui-text (format "inner n=%d" n))))
       (vui-defcomponent reentrant-outer-mounting ()
-        ;; With the default handler, the error of the hook is a warning
-        ;; and the render of this tree goes on
+        ;; The error of the hook is a warning, and the render of this
+        ;; tree goes on
         :on-mount (save-window-excursion
                     (vui-mount (vui-component 'reentrant-inner-failing)
                                "*test-reentrant-inner*"))
@@ -728,6 +736,8 @@
 
   (it "stops the asked re-renders of a failed render that never settle"
     (let ((vui-render-delay nil)
+          ;; The error of an effect fails the render only then
+          (vui-lifecycle-error-handler 'signal)
           (loop nil))
       (vui-defcomponent reentrant-never-settles (v)
         :state ((n 0))
@@ -763,6 +773,8 @@
     (put 'vui-state-test-odd 'error-conditions '(vui-state-test-odd))
     (put 'vui-state-test-odd 'error-message "Odd")
     (let ((vui-render-delay nil)
+          ;; The error of an effect fails the render only then
+          (vui-lifecycle-error-handler 'signal)
           (odd nil))
       (vui-defcomponent reentrant-odd (go)
         :render (if go (signal 'vui-state-test-odd nil) (vui-text "odd")))
