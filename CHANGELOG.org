@@ -201,6 +201,11 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   the start before the effects run, and the buffer opens there as
   before unless an effect moves it.
 
+- An effect cleanup that signals no longer stops the unmount. The error
+  went out of it, so the buffer could not be killed, and =:on-unmount=
+  and the cleanups after it did not run. It now goes to
+  =vui-lifecycle-error-handler=, as an error of =:on-unmount= does.
+
 - State that changes more often than =vui-render-delay= renders again.
   Every =vui-set-state= started the delay over, so a timer or a process
   filter that set state faster than the delay put the render off until
