@@ -7,6 +7,8 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 
 * Unreleased
 
+* v1.5.0 - 2026-12-24
+
 ** Added
 
 - =vui-sticky-scroll= (issue #312) scrolls the selected window with
@@ -93,6 +95,73 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   root renders into its buffer without showing that buffer, so a
   background buffer can be prepared without changing any window or
   the current buffer.
+
+- =vui-table= columns take =:header-span N= (#249): the header goes
+  over it and the N-1 columns after it, while each column keeps its own
+  cells, width and alignment. A header wider than its columns widens the
+  first of them. With =:border=, the borders follow the header cell, and
+  =:sticky-header= pins it as it is. A column under such a header can't
+  have a =:header= of its own.
+
+- =vui-grid=: a responsive grid of equal-width tracks (#134). Cells
+  fill rows in source order; the column count starts from =:columns=
+  and falls while tracks of at least =:min-column-width= stop fitting
+  the total, never below one - so panels sit three across in a wide
+  window and stack in a narrow one, from the same code. Tracks are
+  equal integers with remainders on the earlier tracks; a cell wider
+  than its track widens that whole column across every row, keeping
+  columns aligned. A cell may be a function of the track width (in
+  characters), the way a table or field fills its track exactly.
+  =:row-spacing= inserts blank lines between rows, and an empty cell
+  keeps its track so columns stay aligned. Identity follows
+  =vui-flex= =:wrap=: single-line rows render in place, rows with
+  multi-line cells are composed as text (components in composed rows
+  never mount; keep stateful components in single-line cells). Works
+  in both width modes.
+  Example 19 (=vui-example-responsive-dashboard=) shows the containers
+  together: a grid of bordered stat cards that drops columns as the
+  width shrinks, panels of different heights stacking, a width-filling
+  gauge, and a collapsible section whose body is itself a grid.
+
+- =vui-flex= accepts =:wrap t=: children flow into rows in source order
+  when their widths stop fitting the total, instead of overflowing the
+  line (#134). Each row distributes width independently through the
+  pure core in =vui-layout.el=: growers grow into their row's leftover,
+  and the new =vui-flex-item= =:min-width= lets a child shrink down to
+  a floor before the row wraps (for a function child it is also the
+  width it occupies during partitioning). Multi-line children become
+  real blocks: a row containing one lays its children side by side,
+  line by line, as tall as its tallest block - so panels and boxes sit
+  next to each other when the buffer is wide and stack when it is
+  narrow. A function child that renders multi-line composes the same
+  way (its block is measured at its assigned width), and a child that
+  renders nothing is dropped from the row like in a non-wrapped flex.
+  Identity is per row: a row whose children are all single-line
+  renders in place exactly like a non-wrapped flex (components, fields,
+  and buttons keep their identity), while a composed multi-line row is
+  text like a table cell - buttons work, but components in composed
+  rows never mount (no state, no lifecycle) and widget fields do not
+  survive composition; keep stateful components on single-line rows.
+  =:justify= is not applied under =:wrap=. Works in both =char= and
+  =pixel= width modes.
+
+- =vui-layout.el=: the pure layout core behind the responsive containers
+  planned in #134. Pure functions over integers, plists, and lists of
+  strings, with no dependency on vui.el: proportional integer shares with
+  deterministic remainder distribution (=vui-layout-shares=), source-order
+  row partitioning at minimum widths (=vui-layout-partition=), per-row
+  allocation with grow, shrink toward =:min=, =:rigid= floors, and a lone
+  oversized child clamped to the row unless rigid (=vui-layout-allocate=),
+  end-to-end placements (=vui-layout-solve=), responsive equal-track grid
+  math (=vui-layout-grid-columns=, =vui-layout-grid-tracks=,
+  =vui-layout-grid=), and a block composer that widens a column
+  deterministically when a block overflows its assignment
+  (=vui-layout-compose=). Widths are unit-agnostic integers: the core
+  never measures, and the composer measures and pads through
+  caller-supplied functions (cells by default), so cells vs pixels is the
+  consumer's choice. The semantics deliberately match yibie/textui's
+  engine where sensible, so the conformance comparison explored in
+  yibie/textui#1 stays meaningful.
 
 ** Changed
 
@@ -1624,75 +1693,6 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 - Documented in =vui-defcomponent= that a function returned from
   =:on-mount= becomes the unmount cleanup, which silently captures a
   =:on-mount= form ending in a =setq= of a lambda (#151).
-
-** Added
-
-- =vui-table= columns take =:header-span N= (#249): the header goes
-  over it and the N-1 columns after it, while each column keeps its own
-  cells, width and alignment. A header wider than its columns widens the
-  first of them. With =:border=, the borders follow the header cell, and
-  =:sticky-header= pins it as it is. A column under such a header can't
-  have a =:header= of its own.
-
-- =vui-grid=: a responsive grid of equal-width tracks (#134). Cells
-  fill rows in source order; the column count starts from =:columns=
-  and falls while tracks of at least =:min-column-width= stop fitting
-  the total, never below one - so panels sit three across in a wide
-  window and stack in a narrow one, from the same code. Tracks are
-  equal integers with remainders on the earlier tracks; a cell wider
-  than its track widens that whole column across every row, keeping
-  columns aligned. A cell may be a function of the track width (in
-  characters), the way a table or field fills its track exactly.
-  =:row-spacing= inserts blank lines between rows, and an empty cell
-  keeps its track so columns stay aligned. Identity follows
-  =vui-flex= =:wrap=: single-line rows render in place, rows with
-  multi-line cells are composed as text (components in composed rows
-  never mount; keep stateful components in single-line cells). Works
-  in both width modes.
-  Example 19 (=vui-example-responsive-dashboard=) shows the containers
-  together: a grid of bordered stat cards that drops columns as the
-  width shrinks, panels of different heights stacking, a width-filling
-  gauge, and a collapsible section whose body is itself a grid.
-
-- =vui-flex= accepts =:wrap t=: children flow into rows in source order
-  when their widths stop fitting the total, instead of overflowing the
-  line (#134). Each row distributes width independently through the
-  pure core in =vui-layout.el=: growers grow into their row's leftover,
-  and the new =vui-flex-item= =:min-width= lets a child shrink down to
-  a floor before the row wraps (for a function child it is also the
-  width it occupies during partitioning). Multi-line children become
-  real blocks: a row containing one lays its children side by side,
-  line by line, as tall as its tallest block - so panels and boxes sit
-  next to each other when the buffer is wide and stack when it is
-  narrow. A function child that renders multi-line composes the same
-  way (its block is measured at its assigned width), and a child that
-  renders nothing is dropped from the row like in a non-wrapped flex.
-  Identity is per row: a row whose children are all single-line
-  renders in place exactly like a non-wrapped flex (components, fields,
-  and buttons keep their identity), while a composed multi-line row is
-  text like a table cell - buttons work, but components in composed
-  rows never mount (no state, no lifecycle) and widget fields do not
-  survive composition; keep stateful components on single-line rows.
-  =:justify= is not applied under =:wrap=. Works in both =char= and
-  =pixel= width modes.
-
-- =vui-layout.el=: the pure layout core behind the responsive containers
-  planned in #134. Pure functions over integers, plists, and lists of
-  strings, with no dependency on vui.el: proportional integer shares with
-  deterministic remainder distribution (=vui-layout-shares=), source-order
-  row partitioning at minimum widths (=vui-layout-partition=), per-row
-  allocation with grow, shrink toward =:min=, =:rigid= floors, and a lone
-  oversized child clamped to the row unless rigid (=vui-layout-allocate=),
-  end-to-end placements (=vui-layout-solve=), responsive equal-track grid
-  math (=vui-layout-grid-columns=, =vui-layout-grid-tracks=,
-  =vui-layout-grid=), and a block composer that widens a column
-  deterministically when a block overflows its assignment
-  (=vui-layout-compose=). Widths are unit-agnostic integers: the core
-  never measures, and the composer measures and pads through
-  caller-supplied functions (cells by default), so cells vs pixels is the
-  consumer's choice. The semantics deliberately match yibie/textui's
-  engine where sensible, so the conformance comparison explored in
-  yibie/textui#1 stays meaningful.
 
 ** Known issues
 
