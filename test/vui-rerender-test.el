@@ -3563,5 +3563,90 @@ leaves no render record, the first re-render writes one."
           (expect vui-rr-gone :to-equal '("a"))
           (vui-unmount inst))))))
 
+(describe "the mark after a re-render"
+  (vui-defcomponent mark-app (n)
+    :render (vui-vstack (vui-text "alpha") (vui-text "beta gamma")
+                        (vui-text (format "tick %s" n))))
+  (vui-defcomponent mark-moving-app (n)
+    :render (vui-vstack (vui-text (make-string n ?x))
+                        (vui-button "one") (vui-button "two")))
+
+  (it "stays on its text, and the region stays active"
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component 'mark-app :n 1)
+                                 "*test-mark*")))
+          (transient-mark-mode t))
+      (unwind-protect
+          (with-current-buffer "*test-mark*"
+            (goto-char (point-min))
+            (search-forward "gamma")
+            (set-mark (match-beginning 0))
+            (vui-set-props instance :n 20)
+            (expect (region-active-p) :to-be-truthy)
+            (expect (buffer-substring-no-properties (mark) (point))
+                    :to-equal "gamma"))
+        (kill-buffer "*test-mark*"))))
+
+  (it "goes with the widget it was on"
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component 'mark-moving-app :n 1)
+                                 "*test-mark*"))))
+      (unwind-protect
+          (with-current-buffer "*test-mark*"
+            (goto-char (point-min))
+            (search-forward "two")
+            (set-marker (mark-marker) (match-beginning 0))
+            (vui-set-props instance :n 9)
+            (goto-char (mark t))
+            (expect (looking-at "two") :to-be-truthy))
+        (kill-buffer "*test-mark*"))))
+
+  (it "is not set where there was none"
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component 'mark-app :n 1)
+                                 "*test-mark*"))))
+      (unwind-protect
+          (with-current-buffer "*test-mark*"
+            (vui-set-props instance :n 2)
+            (expect (mark t) :to-be nil))
+        (kill-buffer "*test-mark*"))))
+
+  (it "stays in an inline region, and in the text around it"
+    (with-current-buffer (get-buffer-create "*test-mark*")
+      (unwind-protect
+          (progn
+            (insert "head\n\ntail")
+            (let ((instance (vui-mount-inline (vui-component 'mark-app :n 1)
+                                              6)))
+              (goto-char (point-min))
+              (search-forward "gamma")
+              (set-marker (mark-marker) (match-beginning 0))
+              (vui-set-props instance :n 20)
+              (goto-char (mark t))
+              (expect (looking-at "gamma") :to-be-truthy)
+              (search-forward "tail")
+              (set-marker (mark-marker) (match-beginning 0))
+              (vui-set-props instance :n 3)
+              (goto-char (mark t))
+              (expect (looking-at "tail") :to-be-truthy)))
+        (kill-buffer "*test-mark*"))))
+
+  (it "stays in a stream item that is written again"
+    (let ((stream (vui-make-stream)))
+      (vui-defcomponent mark-stream-app ()
+        :render (vui-vstack (vui-stream stream) (vui-text "end")))
+      (save-window-excursion
+        (vui-mount (vui-component 'mark-stream-app) "*test-mark*"))
+      (unwind-protect
+          (with-current-buffer "*test-mark*"
+            (vui-stream-append stream (vui-text "first line\nsecond"))
+            (goto-char (point-min))
+            (search-forward "line")
+            (set-marker (mark-marker) (match-beginning 0))
+            (vui-stream-update-last stream (vui-text "first line\nSECOND!"))
+            (goto-char (mark t))
+            (expect (looking-at "line") :to-be-truthy))
+        (kill-buffer "*test-mark*")))))
+
 (provide 'vui-rerender-test)
 ;;; vui-rerender-test.el ends here

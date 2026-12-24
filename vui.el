@@ -3506,7 +3506,7 @@ Returns a plist with :status, :data, and :error."
 
 ;; A render rewrites the buffer text, so everything that points into it
 ;; is saved before and put back after: the buffer's point (see
-;; `vui--save-position'), and then, for every window showing the buffer,
+;; `vui--save-position'), its mark, and then, for every window showing the buffer,
 ;; its own point and its viewport.  The selected window's point is the
 ;; buffer's point.  Any other window keeps its point in a marker, and
 ;; deleting the text under a marker drops it at the start of the
@@ -3623,6 +3623,29 @@ Call with the buffer current.  Point does not move."
                      (or (= start end) (/= (char-before end) ?\n))))
             pos
           start))))))
+
+(defun vui--save-mark (&optional start end)
+  "Save the position of the buffer's mark, for `vui--restore-mark'.
+Without START and END the render is one of the whole buffer, with them
+one of that region.  Return nil when there is no mark, or when the
+rewrite of the region does not have to save it (see
+`vui--region-position-p')."
+  (when-let* ((mark (mark t)))
+    (when (or (null start) (vui--region-position-p mark start end))
+      (save-excursion
+        (goto-char mark)
+        (vui--save-position start end)))))
+
+(defun vui--restore-mark (saved &optional start end)
+  "Put the buffer's mark back where SAVED by `vui--save-mark' is now.
+START and END are as in `vui--restored-position'.  An active region
+stays active, a mark that is not active stays so."
+  (when saved
+    ;; Asked first: this releases the markers
+    (let ((pos (vui--restored-position saved start end)))
+      ;; Not when a hook of the render removed the mark
+      (when (mark t)
+        (set-marker (mark-marker) pos)))))
 
 (defun vui--save-window-points (buffer &optional start end)
   "Save the point of every window showing BUFFER.
@@ -4214,7 +4237,7 @@ the start or the end of the buffer."
 (defmacro vui--keeping-positions (start end &rest body)
   "Run BODY, a rewrite of the text from START to END, keeping positions.
 START and END are markers around that text, before BODY and after it.
-The positions in the text (the buffer's point, the point and the start
+The positions in the text (the buffer's point and mark, the point and the start
 of each window showing the buffer, the points and starts windows
 remember for it) are saved before BODY as for a render of an inline
 region, and found again after it in the new text.  Positions outside
@@ -4225,6 +4248,7 @@ Call with the buffer current.  Returns what BODY returns."
         (to (make-symbol "to"))
         (buffer (make-symbol "buffer"))
         (saved-point (make-symbol "saved-point"))
+        (saved-mark (make-symbol "saved-mark"))
         (window-points (make-symbol "window-points"))
         (window-starts (make-symbol "window-starts"))
         (remembered (make-symbol "remembered"))
@@ -4242,7 +4266,8 @@ Call with the buffer current.  Returns what BODY returns."
                                   (vui--save-position ,from ,to)))
                   (,window-points (vui--save-window-points ,buffer ,from ,to))
                   (,window-starts (vui--save-region-starts ,buffer ,from ,to))
-                  (,remembered (vui--save-remembered-places ,buffer ,from ,to)))
+                  (,remembered (vui--save-remembered-places ,buffer ,from ,to))
+                  (,saved-mark (vui--save-mark ,from ,to)))
              (prog1 (progn ,@body)
                (let ((,from (marker-position ,start))
                      (,to (marker-position ,end)))
@@ -4250,7 +4275,8 @@ Call with the buffer current.  Returns what BODY returns."
                    (goto-char (vui--restored-position ,saved-point ,from ,to)))
                  (vui--restore-window-points ,window-points ,from ,to)
                  (vui--restore-region-starts ,window-starts ,from ,to)
-                 (vui--restore-remembered-places ,remembered ,from ,to))))
+                 (vui--restore-remembered-places ,remembered ,from ,to)
+                 (vui--restore-mark ,saved-mark ,from ,to))))
          (vui--restore-narrowing ,narrowing
                                  (marker-position ,start)
                                  (marker-position ,end))))))
@@ -5163,6 +5189,8 @@ buffer."
                (window-starts (vui--save-region-starts buffer pos end-pos))
                ;; And of each window that showed it before
                (remembered (vui--save-remembered-places buffer pos end-pos))
+               ;; And the mark, the other end of the user's region
+               (saved-mark (vui--save-mark pos end-pos))
                (vui--root-instance instance)
                ;; Nil but for a stream row, which is one step of its stream
                (vui--render-path (vui-instance-base-path instance))
@@ -5246,6 +5274,8 @@ buffer."
                    window-starts (car new-bounds) (cdr new-bounds))
                   (vui--restore-remembered-places
                    remembered (car new-bounds) (cdr new-bounds))
+                  (vui--restore-mark
+                   saved-mark (car new-bounds) (cdr new-bounds))
                   ;; Run effects after commit
                   (vui--run-pending-effects)))
             (setq vui--rendering-p nil))))
@@ -5376,6 +5406,8 @@ writes there goes into the region."
                (window-info (vui--save-window-starts buffer))
                ;; And where windows that showed it before put it back
                (remembered (vui--save-remembered-places buffer))
+               ;; And the mark, the other end of the user's region
+               (saved-mark (vui--save-mark))
                (vui--root-instance instance)
                ;; Initialize render path for cursor tracking
                (vui--render-path nil)
@@ -5418,6 +5450,7 @@ writes there goes into the region."
                   (when (local-variable-p 'vui--sticky-registry)
                     (vui--sticky-sync-windows))
                   (vui--restore-remembered-places remembered)
+                  (vui--restore-mark saved-mark)
                   ;; Run effects after commit
                   (vui--run-pending-effects)))
             (setq vui--rendering-p nil)))

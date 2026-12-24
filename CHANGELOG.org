@@ -300,6 +300,10 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   so a keyed list before an unkeyed component no longer moves it: the
   component keeps its state when the list grows or shrinks.
 
+- A render keeps the mark, as it keeps point. The mark went to the start
+  of the text that was written again, so a region that was active while a
+  timer rendered the buffer grew to the top of it.
+
 - A redefined component renders its new body in trees that are already
   mounted, as the debugging guide says. Before, every instance kept
   the definition it was made with, so only new instances saw the
