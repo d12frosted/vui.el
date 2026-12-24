@@ -194,6 +194,12 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 
 ** Fixed
 
+- A =vui-box= aligns and pads a component in it at its current state.
+  The box measured it as if it had just been created, so once its
+  state changed, right-aligned and centred content moved out of place
+  and what follows the box shifted. The same goes for a =vui-flex= or
+  =vui-grid= inside a box, a table cell or another measured layout.
+
 - The columns of a =vui-table= follow the components in its cells. The
   table measured a component as if it had just been created, so once
   its state changed or the result of its =vui-use-async= arrived, the

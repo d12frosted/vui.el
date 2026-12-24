@@ -1214,12 +1214,13 @@ loaders are not started, so the measurement has no side effects.")
 (defvar vui--measure-reconcile nil
   "Reconciliation cursor carried into measure passes, or nil.
 A cons (PARENT . INDEX) bound by a layout container around the
-measurement of its children, where PARENT is the live instance whose
-children the measured vnodes will reconcile against and INDEX the
-`vui--child-index' the next unkeyed component vnode would receive.  Measure
-passes advance INDEX exactly as the real render will, so a component
-measured mid-sequence still matches its own live instance.  Nil (the
-default) measures with throwaway instances only, as before.")
+measurement of its children (see `vui--measure-cursor'), where PARENT
+is the live instance whose children the measured vnodes will reconcile
+against and INDEX the `vui--child-index' the next unkeyed component
+vnode would receive.  Measure passes advance INDEX exactly as the real
+render will, so a component measured mid-sequence still matches its own
+live instance.  Nil (the default) measures with throwaway instances
+only, as before.")
 
 (defvar vui--measure-live-parent nil
   "During a measure pass, the live instance the walk is measuring under.
@@ -7602,6 +7603,16 @@ float division is exact for every remainder below one space."
 
 ;; Table rendering helpers
 
+(defun vui--measure-cursor ()
+  "Return a cursor for `vui--measure-reconcile' at this point of the render.
+It is a copy, so the real pass counts from the same index.  Inside
+another measure pass the components are those of the instance that pass
+measures under."
+  (let ((parent (if vui--measuring-p
+                    vui--measure-live-parent
+                  vui--current-instance)))
+    (and parent (cons parent vui--child-index))))
+
 (defun vui--measure-render-to-string (vnode)
   "Render VNODE into a temp buffer for measurement; return its text.
 Rebinds vui--new-children and vui--child-index so orphaned instances
@@ -7842,12 +7853,8 @@ so its column is as wide as what it renders.  String cells are left to
 A row object that is in ROWS more than once is copied in the result:
 MEASURES has one entry per object, and each occurrence has its own
 components."
-  (let* ((parent (if vui--measuring-p
-                     vui--measure-live-parent
-                   vui--current-instance))
-         (vui--measure-reconcile
-          (and parent (cons parent vui--child-index)))
-         (col-count (length columns)))
+  (let ((vui--measure-reconcile (vui--measure-cursor))
+        (col-count (length columns)))
     (mapcar
      (lambda (row)
        (when (and (consp row) (gethash row measures))
@@ -8730,9 +8737,7 @@ and `window'."
          ;; against the wrong live instance) and saves re-measuring
          ;; them at render time.  Function growers cannot be measured
          ;; before allocation; give components inside them a :key.
-         (specs (let ((vui--measure-reconcile
-                       (and vui--current-instance
-                            (cons vui--current-instance vui--child-index))))
+         (specs (let ((vui--measure-reconcile (vui--measure-cursor)))
                   (mapcar (lambda (child)
                             (if (vui-vnode-flex-item-p child)
                                 (let ((inner (vui-vnode-flex-item-child child))
@@ -8873,9 +8878,7 @@ the child's step in the render path, as in a non-wrapping flex, and
 every render of the child runs under it: the measure here, the measure
 of a function child, and the render in place (see
 `vui--measure-cell-block')."
-  (let ((vui--measure-reconcile
-         (and vui--current-instance
-              (cons vui--current-instance vui--child-index)))
+  (let ((vui--measure-reconcile (vui--measure-cursor))
         (index -1))
     (mapcar
      (lambda (child)
@@ -9084,9 +9087,7 @@ in place, rows containing a multi-line cell composed as text."
          ;; is measured under its child index (:index) as its step in
          ;; the render path, the step it renders in place under (see
          ;; `vui--measure-cell-block').
-         (cells (let ((vui--measure-reconcile
-                       (and vui--current-instance
-                            (cons vui--current-instance vui--child-index)))
+         (cells (let ((vui--measure-reconcile (vui--measure-cursor))
                      (col 0)
                      (index -1))
                   (mapcar (lambda (child)
@@ -13019,28 +13020,16 @@ is written."
                                             (vui-vnode-box-keymap vnode)))
            (pad-left-str (vui--pad pad-left))
            ;; First render to temp buffer to measure width: that of its
-           ;; widest line, as pixel mode measures it.
-           ;; Isolate the measure pass like table cells do: without the
-           ;; rebindings, a component inside the box would be reconciled
-           ;; twice per render (duplicate child entries, shifted indexes
-           ;; for keyless siblings) and would mount inside the temp buffer.
+           ;; widest line, as pixel mode measures it.  Under a cursor, so
+           ;; a mounted component in the box measures at its current
+           ;; state (see `vui--measure-reconcile').
            ;; (WIDTH . LAST-LINE-WIDTH): the block is as wide as its
            ;; widest line, and the last line is padded out to the box
-           (measured (let ((vui--measure-buffer (vui--measure-buffer)))
-                       (with-temp-buffer
-                         (let ((vui--current-instance nil)
-                               (vui--root-instance nil)
-                               (vui--new-children nil)
-                               (vui--child-index 0)
-                               (vui--measuring-p t)
-                               (vui--pending-effects nil))
-                           (vui--render-vnode child))
-                         (cons (vui--text-width (buffer-string) t)
-                               (vui--text-width
-                                (buffer-substring
-                                 (save-excursion (goto-char (point-max))
-                                                 (line-beginning-position))
-                                 (point-max)))))))
+           (measured (let* ((vui--measure-reconcile (vui--measure-cursor))
+                            (text (vui--measure-render-to-string child)))
+                       (cons (vui--text-width text t)
+                             (vui--text-width
+                              (car (last (split-string text "\n")))))))
            (content-width (car measured))
            (inner-width (- width pad-left pad-right))
            (padding (max 0 (- inner-width content-width)))
