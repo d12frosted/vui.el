@@ -349,7 +349,7 @@ Render 1: use-async called → loader receives (resolve, reject)
 
 Loader calls: (funcall resolve data)
             → stores result in cache
-            → triggers re-render
+            → triggers re-render (batched, like a state change)
 
 Render 2: use-async called → returns (:status ready :data ...)
           → component renders with data
