@@ -283,6 +283,15 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   there, and left its own place empty. The render function now runs
   with point kept, as lifecycle hooks already did.
 
+- What the user typed can be undone after the buffer renders again. Each
+  render of a =vui-mount= buffer emptied the undo history, so in a field
+  whose =:on-change= sets state there was never anything to undo. The
+  history now stays, and moves with the text around the field. An edit in
+  a value that the component replaced, and the ones before it, still
+  cannot be undone. The same goes for a field of an inline region when
+  the text on both sides of it changes. With =vui-render-delay= nil, an
+  undo that rendered the buffer could also freeze Emacs.
+
 - A component without a key no longer takes over the instance of a keyed
   sibling. A list of components without keys followed by a keyed one
   gave the new list item the keyed component's instance and state when

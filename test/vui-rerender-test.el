@@ -3278,11 +3278,9 @@ A head line comes before STREAM, unless FIRST."
             (kill-buffer "*rr-lefti-other*")))))))
 
 (describe "re-render and the undo list"
-  ;; `widget-setup' ends every render by clearing `buffer-undo-list', so
-  ;; nothing recorded during a render survives; recording it anyway
-  ;; copies the whole erased buffer, text properties included, into undo
-  ;; only to drop it, which is most of the garbage a large re-render
-  ;; makes.  The render must not record undo in the first place.
+  ;; A render is not the user's edit.  Recording it would also copy the
+  ;; whole erased buffer, text properties included, into undo, which is
+  ;; most of the garbage a large re-render makes.
   (it "records nothing in the undo list while re-rendering a mounted buffer"
     (vui-defcomponent vui-rr-undo-probe (n)
       :render (apply #'vui-vstack
@@ -3308,12 +3306,10 @@ A head line comes before STREAM, unless FIRST."
         (vui-unmount inst)
         (kill-buffer buf))))
 
-  (it "leaves the undo list empty after a re-render, as widget-setup always has"
-    ;; Entries from before the render describe text that no longer
-    ;; exists; keeping them would let C-/ in a field edit the wrong
-    ;; place.  `widget-setup' has always cleared the list at the end of
-    ;; a render, and that must still hold once the render itself stops
-    ;; recording.
+  (it "leaves the undo list of the buffer to the edits of the user"
+    ;; `widget-setup' clears the list at the end of a render.  The edits
+    ;; from before the render move with the text instead (see
+    ;; vui-undo-test.el)
     (vui-defcomponent vui-rr-undo-probe3 ()
       :render (vui-vstack (vui-text "a") (vui-field :value "" :size 4)))
     (let* ((buf (get-buffer-create "*vui-rr-undo3*"))
@@ -3321,9 +3317,9 @@ A head line comes before STREAM, unless FIRST."
       (unwind-protect
           (with-current-buffer buf
             (buffer-enable-undo)
-            (setq buffer-undo-list '((1 . 2) nil (t . 0)))
+            (setq buffer-undo-list (list (cons 1 2) nil))
             (vui-rerender inst)
-            (expect buffer-undo-list :to-be nil))
+            (expect buffer-undo-list :to-equal '((1 . 2) nil)))
         (vui-unmount inst)
         (kill-buffer buf))))
 
