@@ -194,6 +194,13 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 
 ** Fixed
 
+- The columns of a =vui-table= follow the components in its cells. The
+  table measured a component as if it had just been created, so once
+  its state changed or the result of its =vui-use-async= arrived, the
+  column kept the width of the first render and the borders no longer
+  lined up. A mounted component is now measured at its current state,
+  as in =vui-flex= and =vui-grid=.
+
 - An effect of the first render of =vui-mount= or =vui-render= can move
   point (#295). The mount put point at the start of the buffer after
   the effects ran, so a move an effect made was undone; a page that
