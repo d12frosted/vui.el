@@ -214,6 +214,12 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   the last render: changes still batch into one render, and steady
   changes render once per delay.
 
+- A =:memo= or =:should-update= component shows the result of its
+  =vui-use-async=. The result is no prop and no state, so the render that
+  should show it was skipped, and the component stayed at =pending=. The
+  component now renders when its load settles, whatever =:should-update=
+  says.
+
 - A =vui-button= keeps the faces its label already has (#290). It drew
   the whole label in =link= or its =:face=, so a label built from
   propertized parts lost them, and so did a =vui-collapsible= title and

@@ -2414,10 +2414,10 @@ as a literal value, not an updater."
                   (>= (cdr arity) 1))))))
 
 (defvar vui--changed-below (make-hash-table :test #'eq :weakness 'key)
-  "The components with a component below them whose state changed.
-The change came after their last render.  Such a component renders
-again even when it could skip its render (see
-`vui--instance-may-bail-p'), so the one below shows its new state.")
+  "The components with one below them that has something new to show.
+Its state changed, or a load of it settled, since they last rendered.
+Such a component renders again even when it could skip its render (see
+`vui--instance-may-bail-p'), so the one below shows what is new.")
 
 (defvar vui--roots-with-changed-state nil
   "The roots with a component whose state changed since they rendered.
@@ -2425,6 +2425,34 @@ Not the root's own state: its render shows that in the tree it gives.
 The tree of a root in the list has to be written again even when it is
 the tree it gave last time, as that tree does not show the new state of
 the component (see `vui--commit-root').")
+
+(defvar vui--settled-asyncs (make-hash-table :test #'eq :weakness 'key)
+  "The components with a `vui-use-async' load that settled, to its entry.
+The load settled after their last render.  No prop and no state tells
+that, so such a component renders whatever its `:should-update' says.")
+
+(defun vui--mark-changed-below (target)
+  "Note that TARGET has something new to show, for the ones above it.
+That is a change of its state, or a load of it that settled."
+  ;; The components above the target render it again (see
+  ;; `vui--changed-below').  All of them up to the root: a render that
+  ;; signals clears the marks of the ones it started, not of the ones
+  ;; below them, so a marked component can have one above it that is
+  ;; not marked.
+  (let ((above (vui-instance-parent target)))
+    (while above
+      (puthash above t vui--changed-below)
+      (setq above (vui-instance-parent above))))
+  ;; The root renders the target again with its tree, and the tree it
+  ;; gives can be the one it gave last time: it has to be written all
+  ;; the same (see `vui--commit-root')
+  (let ((root (vui--find-root target)))
+    (when (and (not (eq root target))
+               ;; A mounted root of a buffer: an inline region or a
+               ;; stream row has no such commit
+               (vui-instance-buffer root)
+               (not (vui--inline-p root)))
+      (cl-pushnew root vui--roots-with-changed-state :test #'eq))))
 
 (defun vui-get-state (instance key)
   "Return the value of state KEY of INSTANCE, or nil.
@@ -2512,27 +2540,8 @@ for a KEY it does not declare names TARGET alone."
                     key new-value)
     (setf (vui-instance-state target)
           (plist-put current-state key new-value))
-    ;; The components above the target render it again (see
-    ;; `vui--changed-below').  All of them up to the root: a render that
-    ;; signals clears the marks of the ones it started, not of the ones
-    ;; below them, so a marked component can have one above it that is
-    ;; not marked.
     (unless (eq new-value current-value)
-      (let ((above (vui-instance-parent target)))
-        (while above
-          (puthash above t vui--changed-below)
-          (setq above (vui-instance-parent above)))))
-    ;; The root renders the target again with its tree, and the tree it
-    ;; gives can be the one it gave last time: it has to be written all
-    ;; the same (see `vui--commit-root')
-    (let ((root (vui--find-root target)))
-      (when (and (not (eq root target))
-                 (not (eq new-value current-value))
-                 ;; A mounted root of a buffer: an inline region or a
-                 ;; stream row has no such commit
-                 (vui-instance-buffer root)
-                 (not (vui--inline-p root)))
-        (cl-pushnew root vui--roots-with-changed-state :test #'eq))))
+      (vui--mark-changed-below target)))
   ;; Schedule re-render (respects batching)
   (vui--schedule-render))
 
@@ -3347,6 +3356,13 @@ Examples:
   (declare (indent 1))
   `(vui--register-async ,key ,loader))
 
+(defun vui--mark-async-settled (instance entry)
+  "Have INSTANCE render again: its load ENTRY settled.
+Also when `:memo' or `:should-update' would skip that render, of it or
+of a component above it."
+  (puthash instance entry vui--settled-asyncs)
+  (vui--mark-changed-below instance))
+
 (defun vui--register-async (key loader-fn)
   "Register an async load with KEY and LOADER-FN.
 Called from within a component's render function.
@@ -3393,6 +3409,7 @@ Returns a plist with :status, :data, and :error."
              (resolve (lambda (data)
                         (when (and (buffer-live-p buffer)
                                    (eq (gethash async-id cache) new-entry))
+                          (vui--mark-async-settled instance new-entry)
                           (plist-put new-entry :status 'ready)
                           (plist-put new-entry :data data)
                           (plist-put new-entry :process nil)
@@ -3404,6 +3421,7 @@ Returns a plist with :status, :data, and :error."
              (reject (lambda (error-msg)
                        (when (and (buffer-live-p buffer)
                                   (eq (gethash async-id cache) new-entry))
+                         (vui--mark-async-settled instance new-entry)
                          (plist-put new-entry :status 'error)
                          (plist-put new-entry :error error-msg)
                          (plist-put new-entry :process nil)
@@ -6610,7 +6628,10 @@ its tree renders with it.  See `vui--render-component'."
          (render-fn (vui-component-def-render-fn def))
          ;; A redefined component renders its new body whatever the
          ;; old cached render would say
+         ;; Nor can a cached render show a load that settled since
+         (settled (gethash instance vui--settled-asyncs))
          (should-update-fn (and (not stale)
+                                (not settled)
                                 (vui-component-def-should-update def)))
          (props (vui-instance-props instance))
          (state (vui-instance-state instance))
@@ -6636,6 +6657,11 @@ its tree renders with it.  See `vui--render-component'."
                                           (save-excursion
                                             (funcall render-fn props state))))))
                         (setf (vui-instance-cached-vtree instance) new-vtree)
+                        ;; Shown now, unless another load settled while
+                        ;; this rendered.  A render that signals keeps
+                        ;; the mark, and the next one tries again
+                        (when (eq settled (gethash instance vui--settled-asyncs))
+                          (remhash instance vui--settled-asyncs))
                         new-vtree))
                   ;; Use cached vtree
                   (vui--debug-log 'render "<%s> skipped (should-update=nil)"
@@ -7417,6 +7443,8 @@ that."
          (render-fn (vui-component-def-render-fn def))
          (should-update-fn (and (eql (vui-instance-def-generation instance)
                                      vui--def-generation)
+                                ;; As in `vui--render-instance-1'
+                                (not (gethash instance vui--settled-asyncs))
                                 (vui-component-def-should-update def)))
          (props (vui-vnode-component-props vnode))
          (children (vui-vnode-component-children vnode))
@@ -9028,6 +9056,8 @@ structural bailout: skipping it leaves the instance's buffer region
          (vui-instance-r-len instance)
          ;; Not when a component below it changed its state
          (not (gethash instance vui--changed-below))
+         ;; Nor when a load of its own settled
+         (not (gethash instance vui--settled-asyncs))
          (not (funcall su
                        (vui-instance-props instance)
                        (vui-instance-state instance)

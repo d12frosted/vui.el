@@ -98,7 +98,9 @@ A few things to know:
   rebuilt fresh each render. =:memo= pays off for leaf-ish components
   driven purely by their own props.
 - A memo component still re-renders on its own =vui-set-state=, since
-  state changes are part of the check.
+  state changes are part of the check, and when a =vui-use-async= load of
+  its own settles. The latter goes for =:should-update= as well: it has no
+  way to see the load.
 
 * Memoization - =vui-use-memo=
 
