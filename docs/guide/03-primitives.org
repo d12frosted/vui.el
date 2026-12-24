@@ -262,6 +262,12 @@ Creates an editable text field:
            :on-change (lambda (v) (vui-set-state :email v)))
 #+end_src
 
+*** Undo
+
+What is typed in a field can be undone as in any buffer, also when each
+change renders the buffer again. An edit in a value that the component
+then replaced with another one cannot, nor can the edits before it.
+
 *** Submit Handling
 
 #+begin_src elisp

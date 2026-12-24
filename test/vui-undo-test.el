@@ -8,7 +8,8 @@
 ;; keep their text out of the undo history: it is not the user's edit.
 ;; The edits in the history move with that text, and undo finds them
 ;; where they are now.  An edit in text that was written again, and the
-;; ones before it, can no longer be undone.
+;; ones before it, can no longer be undone.  A render of the whole
+;; buffer keeps the history the same way.
 
 ;;; Code:
 
@@ -203,7 +204,7 @@
       (insert "head\n\ntail 0123456789 end")
       (vui-defcomponent vui-undo-form (n)
         :render (vui-vstack (vui-text (make-string n ?x))
-                            (vui-field :value "abc")))
+                            (vui-field :value (if (= n 3) "abc" "xyz"))))
       (let ((instance (vui-mount-inline
                        (vui-component 'vui-undo-form :n 3) 6)))
         (unwind-protect
@@ -212,7 +213,7 @@
               (setq buffer-undo-list nil)
               (vui-undo--type-at "9" "A")
               (vui-undo--type-at "9A" "B")
-              (vui-undo--type-at "abc" "C")
+              (vui-undo--type-at "ab" "C")
               (vui-undo--undo-once)
               (vui-undo--undo-again)
               (vui-update instance '(:n 10))
@@ -455,6 +456,141 @@ bound to them, and STREAM to the stream.  The undo history is empty."
               (expect (vui-undo--text) :not :to-match "Z"))
           (vui-unmount instance)
           (kill-buffer "*vui-undo-rows*"))))))
+
+;;; The whole buffer
+
+(vui-defcomponent vui-undo-controlled ()
+  ;; What is typed changes the text above the field and below it
+  :state ((name "") (other "x"))
+  :render (vui-vstack
+           (vui-text (format "Hello, %s!" name))
+           (vui-field :key 'name :value name :size 6
+                      :on-change (lambda (value) (vui-set-state :name value)))
+           (when (> (length name) 1) (vui-field :key 'extra :value "e"))
+           (vui-field :key 'other :value other :size 6
+                      :on-change (lambda (value) (vui-set-state :other value)))
+           (vui-text (format "%d characters" (length name)))))
+
+(defmacro vui-undo--with-mount (spec &rest body)
+  "Mount COMPONENT, bind INSTANCE to it, and run BODY in its buffer.
+SPEC is (INSTANCE COMPONENT).  Undo starts out enabled and empty."
+  (declare (indent 1))
+  `(save-window-excursion
+     (let ((,(car spec) (vui-mount ,(cadr spec) "*vui-undo-root*")))
+       (unwind-protect
+           (with-current-buffer "*vui-undo-root*"
+             (buffer-enable-undo)
+             (setq buffer-undo-list nil)
+             ,@body)
+         (kill-buffer "*vui-undo-root*")))))
+
+(defun vui-undo--type-in (field text)
+  "Type TEXT at the end of the FIELDth field, as a group of its own."
+  (let ((widget (nth field (sort (copy-sequence widget-field-list)
+                                 (lambda (a b)
+                                   (< (widget-field-start a)
+                                      (widget-field-start b)))))))
+    (goto-char (+ (widget-field-start widget) (length (widget-value widget))))
+    (vui-undo--type-here text)))
+
+(describe "undo after the buffer renders again"
+  (dolist (delay '(nil 0.01))
+    (it (format "walks back what was typed in controlled fields (delay %s)"
+                delay)
+      ;; Each edit renders the whole buffer, and so does each undo
+      (let ((vui-render-delay delay))
+        (vui-undo--with-mount (instance (vui-component 'vui-undo-controlled))
+          (let ((values (lambda () (list (vui-get-state instance :name)
+                                         (vui-get-state instance :other)))))
+            (vui-undo--type-in 0 "a")
+            (vui-flush-sync)
+            (vui-undo--type-in 1 "y")
+            (vui-flush-sync)
+            (vui-undo--type-in 0 "b")
+            (vui-flush-sync)
+            (vui-undo--type-in 2 "z")
+            (vui-flush-sync)
+            (expect (funcall values) :to-equal '("ab" "xyz"))
+            (vui-undo--undo-once)
+            (vui-flush-sync)
+            (expect (funcall values) :to-equal '("ab" "xy"))
+            (dolist (expected '(("a" "xy") ("a" "x") ("" "x")))
+              (vui-undo--undo-again)
+              (vui-flush-sync)
+              (expect (funcall values) :to-equal expected))
+            (expect (vui-undo--text) :to-match "\\`Hello, !\n")
+            (expect (vui-undo--undo-again) :to-throw 'user-error))))))
+
+  (it "undoes an edit in a value the component changes in part"
+    (vui-defcomponent vui-undo-upcase ()
+      :state ((text "abc"))
+      :render (vui-field :value (upcase text) :size 6
+                         :on-change (lambda (value)
+                                      (vui-set-state :text value))))
+    (let ((vui-render-delay nil))
+      (vui-undo--with-mount (_instance (vui-component 'vui-undo-upcase))
+        (goto-char (1+ (point-min)))
+        (vui-undo--type-here "z")
+        (expect (vui-undo--text) :to-match "\\`AZBC")
+        (vui-undo--undo-once)
+        (expect (vui-undo--text) :to-match "\\`ABC "))))
+
+  (it "does not undo an edit in a value the component replaced"
+    (vui-defcomponent vui-undo-replace ()
+      :state ((text "abc"))
+      :render (vui-field :value (if (equal text "abc") text "wxyz") :size 6
+                         :on-change (lambda (value)
+                                      (vui-set-state :text value))))
+    (let ((vui-render-delay nil))
+      (vui-undo--with-mount (_instance (vui-component 'vui-undo-replace))
+        (goto-char (1+ (point-min)))
+        (vui-undo--type-here "1")
+        (expect (vui-undo--text) :to-match "\\`wxyz")
+        (let ((text (vui-undo--text)))
+          (expect (vui-undo--undo-once) :to-throw 'user-error)
+          (expect (vui-undo--text) :to-equal text)))))
+
+  (it "ends an undo whose render rewrites all that is left to undo"
+    ;; `undo' loops for ever over a list without entries
+    (vui-defcomponent vui-undo-rewriting ()
+      :state ((text "abc"))
+      :render (vui-field :value (if (equal text "abc") "xyz" text) :size 6
+                         :on-change (lambda (value)
+                                      (vui-set-state :text value))))
+    (let ((vui-render-delay nil))
+      (vui-undo--with-mount (_instance (vui-component 'vui-undo-rewriting))
+        (goto-char (1+ (point-min)))
+        ;; Not a change of the field yet: the undo is the first
+        (let ((inhibit-modification-hooks t))
+          (vui-undo--type-here "Q"))
+        (with-timeout (5 (buttercup-fail "undo did not end"))
+          (vui-undo--undo-once))
+        (expect (vui-undo--text) :not :to-match "Q"))))
+
+  (it "keeps an undo of the region out of text that moved"
+    (let ((vui-render-delay nil)
+          (transient-mark-mode t))
+      (vui-undo--with-mount (instance (vui-component 'vui-undo-controlled))
+        (vui-undo--type-in 1 "y")
+        (vui-undo--type-in 1 "z")
+        (goto-char (widget-field-start (car (last widget-field-list))))
+        (goto-char (point-min))
+        (search-forward "xyz")
+        (set-mark (- (point) 3))
+        (activate-mark)
+        (vui-undo--undo-once)
+        (expect (vui-get-state instance :other) :to-equal "xy")
+        ;; The render moves the text the rest of the run is about
+        (vui-set-state :name "long" instance)
+        (let ((text (vui-undo--text)))
+          (ignore-errors (vui-undo--undo-again))
+          (expect (vui-undo--text) :to-equal text)))))
+
+  (it "leaves undo disabled where it is"
+    (vui-undo--with-mount (instance (vui-component 'vui-undo-controlled))
+      (buffer-disable-undo)
+      (vui-rerender instance)
+      (expect buffer-undo-list :to-be t))))
 
 (defvar vui-undo--hook-stream nil
   "The stream `vui-undo-appender' appends to when it mounts.")

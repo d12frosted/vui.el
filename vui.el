@@ -4272,6 +4272,13 @@ Call with the buffer current.  Returns what BODY returns."
 ;; in the text of the outer one is part of it.  One elsewhere moves the
 ;; history itself, at the positions it has without the outer write's
 ;; change, and the outer write leaves its size change out of its own.
+;;
+;; A render writes all of its text again, and most of it comes out as it
+;; was.  A write moves the history for the part that changed, and looks
+;; for it on each side of every field the write kept and in each field
+;; on its own (see `vui--undo-parts'): a label above a field and one
+;; below it can both change with what is typed in the field, and the
+;; edits in the field stay.
 ;; A hook can write in another buffer, and that write is not in the
 ;; outer one: both variables hold an entry for each buffer.
 
@@ -4290,9 +4297,10 @@ FROM and TO are the text it writes, at the positions without its change
 size of the buffer when it started, and PASSED how much the writes in
 it that it passed on changed that.  TEXT is the text it writes, as it
 was.  APPENDING is the marker TO when it adds text at the end of the
-text before it (see `vui--undo-appending').  PARENT is the write it
-runs in, in the same buffer."
-  from to size (passed 0) text appending parent)
+text before it (see `vui--undo-appending').  FIELDS are the fields in
+that text (see `vui--undo-fields').  PARENT is the write it runs in, in
+the same buffer."
+  from to size (passed 0) text appending fields parent)
 
 (defvar vui--undo-write nil
   "The writes in place that run, an alist (BUFFER . WRITE).
@@ -4327,16 +4335,13 @@ deleted at TO goes back after the new text."
 
 (defun vui--undo-writing-1 (from to body &optional appending)
   "Call BODY, a write of the text FROM to TO, and move the undo history.
-See `vui--undo-writing', and `vui--undo-appending' for APPENDING.
-Nothing moves while `undo' runs: a render that a change of undo starts
-writes in the list that undo walks."
+See `vui--undo-writing', and `vui--undo-appending' for APPENDING."
   (let* ((buffer (current-buffer))
          (history (cdr (assq buffer vui--undo-history)))
          (appending (and appending (markerp to) to))
          (from (vui--position from))
          (to (vui--position to)))
-    (if (or undo-in-progress
-            (not (consp history))
+    (if (or (not (consp history))
             (not (and from to)))
         (funcall body)
       (let ((write (vui--undo-write-create
@@ -4345,6 +4350,7 @@ writes in the list that undo walks."
                             (widen)
                             (buffer-substring-no-properties from to))
                     :appending appending
+                    :fields (vui--undo-fields from to)
                     :parent (cdr (assq buffer vui--undo-write)))))
         (unwind-protect
             (let ((vui--undo-write (cons (cons buffer write)
@@ -4354,7 +4360,111 @@ writes in the list that undo walks."
             (with-current-buffer buffer
               (vui--undo-written write history))))))))
 
+(defun vui--undo-fields (from to)
+  "Return the fields of vui in the text from FROM to TO, in order.
+Each is (ID PATH START . END).  ID is its key and its text, PATH its
+render path."
+  (let ((fields nil))
+    (dolist (field widget-field-list)
+      (let ((path (widget-get field :vui-path))
+            (start (vui--position (widget-field-start field)))
+            (end (vui--position (widget-field-end field))))
+        (when (and path start end (<= from start end to))
+          (push (cl-list* (cons (widget-get field :vui-key)
+                                (buffer-substring-no-properties start end))
+                          path start end)
+                fields))))
+    (sort fields (lambda (a b) (< (nth 2 a) (nth 2 b))))))
+
+(defun vui--undo-pair-fields (old new)
+  "Return the pairs (OLD-FIELD . NEW-FIELD) of the fields that stayed.
+OLD and NEW are from `vui--undo-fields', before a write and after it.
+The pairs are in the order both have.  Fields that are the same are
+paired from the start and from the end, so those after a field that
+came or went are found too.  Between them the path tells."
+  (let ((front nil)
+        (back nil))
+    (while (and old new (equal (caar old) (caar new)))
+      (push (cons (pop old) (pop new)) front))
+    (setq old (reverse old)
+          new (reverse new))
+    (while (and old new (equal (caar old) (caar new)))
+      (push (cons (pop old) (pop new)) back))
+    (setq new (reverse new))
+    (dolist (field (reverse old))
+      (when-let* ((found (cl-member (nth 1 field) new
+                                    :key #'cadr :test #'equal)))
+        (push (cons field (car found)) front)
+        (setq new (cdr found))))
+    (nconc (nreverse front) back)))
+
+(defun vui--undo-parts (from to fields new-to new-fields)
+  "Return the parts to compare the text FROM to TO in, last one first.
+A write replaced that text, with FIELDS in it, with the text from FROM
+to NEW-TO, with NEW-FIELDS in it.  Each part is (START END NEW-START
+NEW-END).  A field that stayed is a part of its own, and so is the text
+between two such fields.  Any way to pair the fields gives parts that
+are right; when none stayed, the whole text is one part."
+  (let ((parts nil)
+        (start from)
+        (new-start from))
+    (pcase-dolist (`((,_ ,_ ,beg . ,end) . (,_ ,_ ,new-beg . ,new-end))
+                   (vui--undo-pair-fields fields new-fields))
+      ;; Fields do not overlap, but nothing here relies on it
+      (when (and (<= start beg) (<= new-start new-beg))
+        (push (list start beg new-start new-beg) parts)
+        (push (list beg end new-beg new-end) parts)
+        (setq start end
+              new-start new-end)))
+    (cons (list start to new-start new-to) parts)))
+
+(defun vui--undo-move-parts (write history)
+  "Move undo HISTORY for WRITE, a write that no other one runs in or around.
+Each part of its text (see `vui--undo-parts') moves the history for what
+changed in it.  The last one goes first: the positions before it are
+then still those of the old text."
+  (let* ((from (vui--undo-write-from write))
+         (to (vui--undo-write-to write))
+         (new-to (+ to (- (buffer-size) (vui--undo-write-size write))))
+         (old (vui--undo-write-text write)))
+    (pcase-dolist (`(,beg ,end ,new-beg ,new-end)
+                   (vui--undo-parts from to (vui--undo-write-fields write)
+                                    new-to (vui--undo-fields from new-to)))
+      (pcase-let* ((was (substring old (- beg from) (- end from)))
+                   (now (buffer-substring-no-properties new-beg new-end))
+                   (`(,head . ,tail) (vui--undo-same was now)))
+        (unless (= head (length was) (length now))
+          (vui--undo-move history (+ beg head) (- end tail)
+                          (- (length now) (length was))))))))
+
+(defun vui--undo-same (old new)
+  "Return (HEAD . TAIL), how much of OLD and NEW is the same at each end.
+HEAD counts the characters at their start, TAIL those at their end that
+HEAD does not count."
+  (let ((head (let ((n (compare-strings old nil nil new nil nil)))
+                (if (eq n t) (length old) (1- (abs n)))))
+        (tail 0))
+    (let ((most (- (min (length old) (length new)) head)))
+      (while (and (< tail most)
+                  (eq (aref old (- (length old) tail 1))
+                      (aref new (- (length new) tail 1))))
+        (setq tail (1+ tail))))
+    (cons head tail)))
+
 (defun vui--undo-written (write history)
+  "Move undo HISTORY for WRITE, a `vui--undo-write' that is done.
+A write on its own that replaced text with fields in it moves the
+history part by part (see `vui--undo-move-parts').  Any other one moves
+it as `vui--undo-written-1' does."
+  (if (or (vui--undo-write-parent write)
+          (/= (vui--undo-write-passed write) 0)
+          (null (vui--undo-write-fields write)))
+      (vui--undo-written-1 write history)
+    (save-restriction
+      (widen)
+      (vui--undo-move-parts write history))))
+
+(defun vui--undo-written-1 (write history)
   "Move undo HISTORY for WRITE, a `vui--undo-write' that is done.
 Its change is the part of its text that changed.  When it runs in
 another write and that change is outside the text of that one, it is
@@ -4372,15 +4482,9 @@ it as its own change; when none does, the history moves for it."
                  (max (point-min) (min from (point-max)))
                  (max (point-min) (min (+ to delta) (point-max))))))
          ;; The text that is the same at its start and at its end
-         (head (let ((n (compare-strings old nil nil new nil nil)))
-                 (if (eq n t) (length old) (1- (abs n)))))
-         (tail (let ((n 0)
-                     (most (- (min (length old) (length new)) head)))
-                 (while (and (< n most)
-                             (eq (aref old (- (length old) n 1))
-                                 (aref new (- (length new) n 1))))
-                   (setq n (1+ n)))
-                 n))
+         (same (vui--undo-same old new))
+         (head (car same))
+         (tail (cdr same))
          (child write)
          (parent (vui--undo-write-parent write)))
     (setq from (+ from head)
@@ -4415,6 +4519,28 @@ it as its own change; when none does, the history moves for it."
         (vui--undo-move history from to delta
                         (and (= from to) (vui--undo-write-appending write)))))))
 
+(defun vui--undo-cut (list)
+  "Empty every cell of LIST, a part of an undo history that goes.
+An undo that walks LIST, from whichever cell, ends there."
+  (while (consp list)
+    (let ((next (cdr list)))
+      (setcar list nil)
+      (setcdr list nil)
+      (setq list next))))
+
+(defun vui--undo-end-region-run (history)
+  "End a run of undos in the region that does not walk undo HISTORY.
+Such a run walks a copy of the entries in the region, made when it
+started, and the positions in it do not move with HISTORY."
+  (when (and undo-in-region
+             (consp pending-undo-list)
+             (eq (current-buffer) (window-buffer (selected-window)))
+             (not (cl-loop for tail on history
+                           thereis (eq tail pending-undo-list))))
+    (when undo-in-progress
+      (vui--undo-cut pending-undo-list))
+    (setq pending-undo-list t)))
+
 (defun vui--position (pos)
   "Return POS, a position or a marker, as a position, or nil."
   (if (markerp pos) (marker-position pos) pos))
@@ -4436,12 +4562,17 @@ position of point in the text goes to FROM.  An edit in the text that
 was written again cannot be undone any more: its group of changes and
 the ones before it go, and a run of undos that was to undo them stops.
 Entries of the form (apply ...) do not move.  HISTORY is changed in
-place: it is the buffer's own list, so its first cell stays."
+place: it is the buffer's own list, so its first cell stays.
+
+This also runs while `undo' does, in a render that a change of undo
+starts.  Undo walks the end of HISTORY then: it goes on with the moved
+entries, and finds nothing more where they go."
   (let ((cell history)
         (boundary nil)
         (dead nil)
         ;; FROM is right after text that a newer edit inserted
         (after-text nil))
+    (vui--undo-end-region-run history)
     (cl-flet ((move (pos kind)
                 (cond
                  ((= from to)
@@ -4479,7 +4610,13 @@ place: it is the buffer's own list, so its first cell stays."
             (`(,(and (pred integerp) beg) . ,(and (pred integerp) end))
              (setcar entry (move beg 'start))
              (setcdr entry (move end 'end))
-             (unless dead (unwind-insertion beg end)))
+             (unless dead
+               (unwind-insertion beg end)
+               ;; When the write was in the text this edit inserted, the
+               ;; edit takes the change of its length: undoing it removes
+               ;; the text as it is now, and older edits do not move
+               (setq delta (- delta (- (- (cdr entry) (car entry))
+                                       (- end beg))))))
             (`(,(and (pred stringp) text) . ,(and (pred integerp) at))
              (let* ((pos (abs at))
                     ;; Emacs records how far the deletion moved a marker
@@ -4512,10 +4649,17 @@ place: it is the buffer's own list, so its first cell stays."
             (setq tail (cdr tail)))
           (when tail
             (setq pending-undo-list t)))
+        (when undo-in-progress
+          ;; Undo holds a cell of what goes, and we cannot tell which
+          (vui--undo-cut (if boundary (cdr boundary) history)))
         (if boundary
             (setcdr boundary nil)
           (setcar history nil)
-          (setcdr history nil))))
+          (setcdr history nil))
+        ;; `undo' looks for an entry in the list when it is done, and
+        ;; never ends when there is none: leave it one that does nothing
+        (when (and undo-in-progress (not (remq nil history)))
+          (setcar history (list 'apply #'cdr nil)))))
     history))
 
 ;; Fields next to text a render inserts
@@ -5195,7 +5339,15 @@ writes there goes into the region."
 (defun vui--rerender-buffer (instance)
   "Re-render INSTANCE as the root of its whole buffer."
   (vui--draining-queue-on-error t
-    (vui--rerender-buffer-1 instance)))
+    (let ((buffer (vui-instance-buffer instance)))
+      (when (and buffer (buffer-live-p buffer))
+        (with-current-buffer buffer
+          ;; The render is not the user's edit.  What they typed in the
+          ;; fields is, and can still be undone after it, also when each
+          ;; character typed renders the buffer again
+          (let ((vui--undo-history (vui--undo-history)))
+            (vui--undo-writing (point-min) (point-max)
+              (vui--rerender-buffer-1 instance))))))))
 
 (defun vui--rerender-buffer-1 (instance)
   "Do the work of `vui--rerender-buffer' for INSTANCE."
@@ -5208,13 +5360,13 @@ writes there goes into the region."
         (let* ((inhibit-read-only t)
                (inhibit-redisplay t)  ; Prevent flicker
                (inhibit-modification-hooks t)  ; Prevent widget-after-change errors
-               ;; Do not record the render in undo: `widget-setup' clears
-               ;; the undo list at the end of every render, so nothing
-               ;; recorded here survives, and recording it copies the
-               ;; whole erased buffer, text properties included, only to
-               ;; drop it.  On a large table that copy is a third of the
-               ;; garbage a re-render makes.  Inline mounts already do
-               ;; this (their region is ephemeral UI, not document text).
+               ;; Do not record the render in undo: it is not the user's
+               ;; edit, and recording it copies the whole erased buffer,
+               ;; text properties included.  On a large table that copy
+               ;; is a third of the garbage a re-render makes.
+               ;; `widget-setup' clears the undo list at the end of every
+               ;; render; it clears this binding, and the list of the
+               ;; buffer stays (see `vui--rerender-buffer').
                (buffer-undo-list t)
                ;; Save the cursor position
                (saved-point (vui--save-position))
@@ -5269,13 +5421,6 @@ writes there goes into the region."
                   ;; Run effects after commit
                   (vui--run-pending-effects)))
             (setq vui--rendering-p nil)))
-        ;; `widget-setup' cleared the undo list inside the binding above,
-        ;; so that clear was undone with it; redo it here.  Entries from
-        ;; before the render describe text that no longer exists, and an
-        ;; undo in a field would edit the wrong place.  Not when a hook
-        ;; killed the buffer: another one is current then
-        (when (buffer-live-p buffer)
-          (setq buffer-undo-list nil))
         ;; Run any re-renders requested during render/effects
         (vui--flush-queued-rerenders)))))
 

@@ -1377,7 +1377,7 @@ an effect after it that notes the buffer it runs in."
                    "*test-switching*")
         (unwind-protect
             (with-current-buffer "*test-switching*"
-              (setq buffer-undo-list '((1 . 2) nil))
+              (setq buffer-undo-list (list (cons 1 2) nil))
               (setq vui-lifecycle-test--switch t)
               (vui-update (vui-get-instance) '(:label "b"))
               (expect (buffer-string) :to-equal "b")
@@ -1385,7 +1385,7 @@ an effect after it that notes the buffer it runs in."
               (expect vui-lifecycle-test--later-buffer
                       :to-be (get-buffer "*test-switching*"))
               ;; The render ends by emptying the undo list of its buffer
-              (expect buffer-undo-list :to-be nil)
+              (expect buffer-undo-list :to-equal '((1 . 2) nil))
               ;; What the effect showed stays shown
               (expect (window-buffer) :to-be (get-buffer "*test-switched*")))
           (kill-buffer "*test-switching*")
@@ -1400,11 +1400,11 @@ an effect after it that notes the buffer it runs in."
                    "*test-switching*")
         (unwind-protect
             (with-current-buffer "*test-switching*"
-              (setq buffer-undo-list '((1 . 2) nil))
+              (setq buffer-undo-list (list (cons 1 2) nil))
               (vui-update (vui-get-instance) '(:label "b"))
               (expect vui-lifecycle-test--later-buffer
                       :to-be (get-buffer "*test-switching*"))
-              (expect buffer-undo-list :to-be nil))
+              (expect buffer-undo-list :to-equal '((1 . 2) nil)))
           (kill-buffer "*test-switching*")
           (when (get-buffer "*test-cleanup-other*")
             (kill-buffer "*test-cleanup-other*"))))))
