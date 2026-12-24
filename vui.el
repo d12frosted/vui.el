@@ -7829,6 +7829,37 @@ sized in more than one pass) is not measured again."
       (cdr (or (aref vec i)
                (aset vec i (vui--cell-measure (nth i row))))))))
 
+(defun vui--table-measure-vnodes (rows columns measures)
+  "Measure the vnode cells of ROWS into MEASURES; return the rows.
+Cells are measured in the order the row pass renders them: row by row,
+only the cells that have one of COLUMNS.  The sizing pass goes column
+by column, so it cannot count the components before a cell, and an
+unkeyed component is matched by that count.  With it a mounted
+component measures at its current state (see `vui--measure-reconcile'),
+so its column is as wide as what it renders.  String cells are left to
+`vui--table-measure-cell'.
+
+A row object that is in ROWS more than once is copied in the result:
+MEASURES has one entry per object, and each occurrence has its own
+components."
+  (let* ((parent (if vui--measuring-p
+                     vui--measure-live-parent
+                   vui--current-instance))
+         (vui--measure-reconcile
+          (and parent (cons parent vui--child-index)))
+         (col-count (length columns)))
+    (mapcar
+     (lambda (row)
+       (when (and (consp row) (gethash row measures))
+         (setq row (copy-sequence row)))
+       (when (consp row)
+         (cl-loop for cell in row
+                  for i from 0 below col-count
+                  unless (or (null cell) (stringp cell))
+                  do (vui--table-measure-cell row i measures)))
+       row)
+     rows)))
+
 (defun vui--table-header-groups (columns)
   "Return the cells of the header row of a table with COLUMNS.
 Each is (START COUNT HEADER): the header of column START, over it and
@@ -13048,7 +13079,6 @@ is written."
            ;; components in its cells can write or delete text above it
            (table-start (vui--start-marker))
            (columns (vui-vnode-table-columns vnode))
-           (rows (vui-vnode-table-rows vnode))
            (border (vui-vnode-table-border vnode))
            (header-face (vui-vnode-table-header-face vnode))
            (border-face (vui-vnode-table-border-face vnode))
@@ -13058,6 +13088,8 @@ is written."
            ;; The sizing pass renders and measures every cell; keep that
            ;; per row so the row pass does not do it a second time
            (measures (make-hash-table :test #'eq))
+           (rows (vui--table-measure-vnodes (vui-vnode-table-rows vnode)
+                                            columns measures))
            ;; The columns a header over several columns widened
            (widened (list nil))
            (col-widths (vui--calculate-table-widths columns rows border

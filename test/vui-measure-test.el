@@ -298,6 +298,146 @@
                     :to-be (current-buffer)))
         (kill-buffer "*measure-stream*")))))
 
+;; Tables size their columns by measuring the cells, so a component in a
+;; cell has to measure at its current state as well.
+(defvar vui-measure-test--resolve nil)
+
+(vui-defcomponent vui-measure-test-async ()
+  :render (vui-text
+           (or (plist-get (vui-use-async 'load
+                            (lambda (resolve _reject)
+                              (setq vui-measure-test--resolve resolve)))
+                          :data)
+               "...")))
+
+(vui-defcomponent vui-measure-test-table (columns rows)
+  :render (vui-table :border :ascii :columns columns :rows rows))
+
+(vui-defcomponent vui-measure-test-table-in-flex ()
+  :render (vui-vstack
+           (vui-component 'vui-measure-test-child :label "s")
+           (vui-flex :width 24
+             (vui-table :border :ascii :columns '(nil)
+                        :rows (list (list (vui-component
+                                           'vui-measure-test-child
+                                           :label "t")))))))
+
+(defun vui-measure-test--cell (label &optional key)
+  "Return a stateful cell showing LABEL, with KEY."
+  (vui-component 'vui-measure-test-child :key key :label label))
+
+(defmacro vui-measure-test--with-table (columns rows &rest body)
+  "Mount a table of COLUMNS and ROWS, and run BODY in its buffer."
+  (declare (indent 2))
+  `(let ((vui-render-delay nil))
+     (vui-mount (vui-component 'vui-measure-test-table
+                               :columns ,columns :rows ,rows)
+                "*measure-table*")
+     (unwind-protect
+         (with-current-buffer "*measure-table*" ,@body)
+       (kill-buffer "*measure-table*"))))
+
+(defun vui-measure-test--lines ()
+  "Return the lines of the buffer."
+  (split-string (buffer-substring-no-properties (point-min) (point-max))
+                "\n" t))
+
+(describe "measuring mounted components in a table"
+  (it "widens the column when the state of a cell changes"
+    (vui-measure-test--with-table '((:header "h"))
+        (list (list (vui-measure-test--cell "xx")))
+      (expect (vui-measure-test--lines)
+              :to-equal '("+------+" "| h    |" "+------+"
+                          "| [xx] |" "+------+"))
+      (vui-measure-test--click "[xx")
+      (expect (vui-measure-test--lines)
+              :to-equal '("+------------+" "| h          |" "+------------+"
+                          "| [xxxxxxxx] |" "+------------+"))))
+
+  (it "widens the column when the async result of a cell arrives"
+    (vui-measure-test--with-table '(nil)
+        (list (list (vui-component 'vui-measure-test-async)))
+      (expect (vui-measure-test--lines)
+              :to-equal '("+-----+" "| ... |" "+-----+"))
+      (funcall vui-measure-test--resolve "loaded")
+      (vui-flush-sync)
+      (expect (vui-measure-test--lines)
+              :to-equal '("+--------+" "| loaded |" "+--------+"))))
+
+  (it "matches unkeyed components row by row"
+    (vui-measure-test--with-table '(nil nil)
+        (list (list (vui-measure-test--cell "a") (vui-measure-test--cell "b"))
+              :separator
+              (list (vui-measure-test--cell "c") (vui-measure-test--cell "d")))
+      ;; The second cell of the first row: counted column by column, it
+      ;; would be the third component.
+      (vui-measure-test--click "[b")
+      (expect (vui-measure-test--lines)
+              :to-equal '("+-----+--------+"
+                          "| [a] | [bbbb] |"
+                          "+-----+--------+"
+                          "| [c] | [d]    |"
+                          "+-----+--------+"))))
+
+  (it "follows keyed components when their rows move"
+    (let ((rows (list (list (vui-measure-test--cell "a" 'a) "1")
+                      (list (vui-measure-test--cell "b" 'b) "2"))))
+      (vui-measure-test--with-table '(nil nil) rows
+        (vui-measure-test--click "[b")
+        (vui-set-props (vui-get-instance)
+                       :columns '(nil nil) :rows (reverse rows))
+        (vui-flush-sync)
+        (expect (vui-measure-test--lines)
+                :to-equal '("+--------+---+"
+                            "| [bbbb] | 2 |"
+                            "| [a]    | 1 |"
+                            "+--------+---+")))))
+
+  (it "counts the components of a column that has a fixed width"
+    (vui-measure-test--with-table '((:width 4 :grow t :truncate t) nil)
+        (list (list (vui-measure-test--cell "a") (vui-measure-test--cell "b")))
+      (vui-measure-test--click "[b")
+      (expect (vui-measure-test--lines)
+              :to-equal '("+------+--------+"
+                          "| [a]  | [bbbb] |"
+                          "+------+--------+"))))
+
+  (it "leaves out cells that have no column"
+    (vui-measure-test--with-table '(nil)
+        (list (list "x" (vui-measure-test--cell "never"))
+              (list (vui-measure-test--cell "a")))
+      (vui-measure-test--click "[a")
+      (expect (vui-measure-test--lines)
+              :to-equal '("+--------+" "| x      |" "| [aaaa] |"
+                          "+--------+"))))
+
+  (it "measures each occurrence of a row that is in the table twice"
+    (let ((row (list (vui-measure-test--cell "a"))))
+      (vui-measure-test--with-table '(nil) (list row row)
+        (goto-char (point-max))
+        (search-backward "[a")
+        (button-activate (button-at (point)))
+        (expect (vui-measure-test--lines)
+                :to-equal '("+--------+" "| [a]    |" "| [aaaa] |"
+                            "+--------+")))))
+
+  (it "measures a table inside a flex at the state of its cells"
+    (let ((vui-render-delay nil))
+      (vui-mount (vui-component 'vui-measure-test-table-in-flex)
+                 "*measure-table*")
+      (unwind-protect
+          (with-current-buffer "*measure-table*"
+            (let ((lines (lambda ()
+                           (mapcar #'string-trim-right
+                                   (cdr (vui-measure-test--lines))))))
+              ;; The sibling of the flex is not the cell
+              (vui-measure-test--click "[s")
+              (expect (funcall lines) :to-equal '("+-----+" "| [t] |" "+-----+"))
+              (vui-measure-test--click "[t")
+              (expect (funcall lines)
+                      :to-equal '("+--------+" "| [tttt] |" "+--------+"))))
+        (kill-buffer "*measure-table*")))))
+
 (describe "vui--measure-block"
   (it "measures a string as a one-line block"
     (expect (vui--measure-block "hello") :to-equal '(("hello") . 5)))
