@@ -1185,4 +1185,92 @@
             (expect (cadr (car reports)) :to-equal '(error "Tick failed")))
         (kill-buffer "*test-interval-error*")))))
 
+(describe "use-async in a component that skips renders"
+  (defvar vui-hooks-test--resolve nil)
+  (defvar vui-hooks-test--reject nil)
+  (before-each
+    (vui-defcomponent async-memo-leaf ()
+      :memo t
+      :render (let ((load (vui-use-async 'k
+                            (lambda (resolve reject)
+                              (setq vui-hooks-test--resolve resolve
+                                    vui-hooks-test--reject reject)))))
+                (vui-text (format "%s %s" (plist-get load :status)
+                                  (or (plist-get load :data)
+                                      (plist-get load :error))))))
+    (vui-defcomponent async-plain-leaf ()
+      :render (vui-component 'async-memo-leaf))
+    (vui-defcomponent async-memo-parent ()
+      :memo t
+      :render (vui-component 'async-plain-leaf))
+    (vui-defcomponent async-never-updates ()
+      :should-update nil
+      :render (vui-component 'async-memo-leaf))
+    (vui-defcomponent async-memo-list (type)
+      :render (vui-vstack (vui-component type) (vui-component type)))
+    (vui-defcomponent async-memo-flex ()
+      :render (vui-flex :width 40 :justify :end
+                (vui-component 'async-memo-leaf))))
+
+  (defun vui-hooks-test--settle (vnode settle)
+    "Mount VNODE, call SETTLE, and return the text once it rendered."
+    (save-window-excursion
+      (vui-mount vnode "*test-async-memo*"))
+    (unwind-protect
+        (with-current-buffer "*test-async-memo*"
+          (funcall settle)
+          (vui-flush-sync)
+          (buffer-substring-no-properties (point-min) (point-max)))
+      (kill-buffer "*test-async-memo*")))
+
+  (dolist (incremental '(nil t))
+    (dolist (type '(async-memo-leaf async-memo-parent async-never-updates))
+      (it (format "shows the data (%s, incremental %s)" type incremental)
+        (let ((vui-incremental-render incremental))
+          (expect (vui-hooks-test--settle
+                   (vui-component type)
+                   (lambda () (funcall vui-hooks-test--resolve "data")))
+                  :to-equal "ready data")
+          (expect (vui-hooks-test--settle
+                   (vui-component 'async-memo-list :type type)
+                   (lambda () (funcall vui-hooks-test--resolve "data")))
+                  :to-match "ready data"))))
+
+    (it (format "shows the error (incremental %s)" incremental)
+      (let ((vui-incremental-render incremental))
+        (expect (vui-hooks-test--settle
+                 (vui-component 'async-memo-leaf)
+                 (lambda () (funcall vui-hooks-test--reject "no")))
+                :to-equal "error no"))))
+
+  (it "is laid out for the width of the data"
+    (expect (vui-hooks-test--settle
+             (vui-component 'async-memo-flex)
+             (lambda () (funcall vui-hooks-test--resolve "much longer data")))
+            :to-equal (string-pad "ready much longer data" 40 nil t)))
+
+  (it "still skips the render once the data is shown"
+    (let ((renders 0))
+      (vui-defcomponent async-memo-counted ()
+        :memo t
+        :render (progn
+                  (cl-incf renders)
+                  (vui-use-async 'k
+                    (lambda (resolve _) (setq vui-hooks-test--resolve resolve)))
+                  (vui-text "x")))
+      (vui-defcomponent async-memo-host (n)
+        :render (vui-vstack (vui-text (format "%s" n))
+                            (vui-component 'async-memo-counted)))
+      (let ((instance (save-window-excursion
+                        (vui-mount (vui-component 'async-memo-host :n 1)
+                                   "*test-async-memo*"))))
+        (unwind-protect
+            (with-current-buffer "*test-async-memo*"
+              (funcall vui-hooks-test--resolve 1)
+              (vui-flush-sync)
+              (expect renders :to-equal 2)
+              (vui-set-props instance :n 2)
+              (expect renders :to-equal 2))
+          (kill-buffer "*test-async-memo*"))))))
+
 ;;; vui-hooks-test.el ends here
