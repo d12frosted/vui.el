@@ -438,6 +438,107 @@
                       :to-equal '("+--------+" "| [tttt] |" "+--------+"))))
         (kill-buffer "*measure-table*")))))
 
+;; A box aligns and pads its child by the measured width.
+(vui-defcomponent vui-measure-test-box (align content)
+  :render (vui-hstack :spacing 0
+            (vui-box content :width 14 :align align)
+            (vui-text "|")))
+
+(vui-defcomponent vui-measure-test-box-in-flex ()
+  :render (vui-vstack
+           (vui-component 'vui-measure-test-child :label "s")
+           (vui-flex :width 20
+             (vui-box (vui-measure-test--cell "t") :width 14 :align :right)
+             (vui-text "|"))))
+
+(vui-defcomponent vui-measure-test-box-siblings ()
+  :render (vui-hstack :spacing 0
+            (vui-measure-test--cell "a")
+            (vui-box (vui-measure-test--cell "b") :width 8 :align :right)
+            (vui-box (vui-measure-test--cell "c") :width 8 :align :right)
+            (vui-text "|")))
+
+(defun vui-measure-test--box-after-click (align content needle)
+  "Return the text of a box of CONTENT under ALIGN after a click on NEEDLE."
+  (let ((vui-render-delay nil))
+    (vui-mount (vui-component 'vui-measure-test-box
+                              :align align :content content)
+               "*measure-box*")
+    (unwind-protect
+        (with-current-buffer "*measure-box*"
+          (vui-measure-test--click needle)
+          (buffer-substring-no-properties (point-min) (point-max)))
+      (kill-buffer "*measure-box*"))))
+
+(describe "measuring mounted components in a box"
+  (it "aligns a component at its current state"
+    (expect (vui-measure-test--box-after-click
+             :left (vui-measure-test--cell "xx") "[xx")
+            :to-equal "[xxxxxxxx]    |")
+    (expect (vui-measure-test--box-after-click
+             :center (vui-measure-test--cell "xx") "[xx")
+            :to-equal "  [xxxxxxxx]  |")
+    (expect (vui-measure-test--box-after-click
+             :right (vui-measure-test--cell "xx") "[xx")
+            :to-equal "    [xxxxxxxx]|"))
+
+  (it "aligns a block by its widest line at the current state"
+    (expect (vui-measure-test--box-after-click
+             :right
+             (vui-vstack (vui-measure-test--cell "xx")
+                         (vui-measure-test--cell "y"))
+             "[xx")
+            :to-equal "    [xxxxxxxx]\n    [y]       |"))
+
+  (it "finds the component by its place among its siblings"
+    (let ((vui-render-delay nil))
+      (vui-mount (vui-component 'vui-measure-test-box-siblings)
+                 "*measure-box*")
+      (unwind-protect
+          (with-current-buffer "*measure-box*"
+            (vui-measure-test--click "[c")
+            (expect (buffer-substring-no-properties (point-min) (point-max))
+                    :to-equal "[a]     [b]  [cccc]|"))
+        (kill-buffer "*measure-box*"))))
+
+  (it "measures a table in a box at the state of its cells"
+    (expect (vui-measure-test--box-after-click
+             :right
+             (vui-table :border :ascii :columns '(nil)
+                        :rows (list (list (vui-measure-test--cell "a"))))
+             "[a")
+            :to-equal (concat "    +--------+\n    | [aaaa] |\n"
+                              "    +--------+|")))
+
+  (it "measures a wrapping flex in a box at the state of its children"
+    ;; At its first width the component fits on the line of the text
+    (expect (vui-measure-test--box-after-click
+             :right
+             (vui-flex :width 12 :wrap t
+               (vui-measure-test--cell "x")
+               (vui-text "bbbbbb"))
+             "[x")
+            :to-equal "        [xxxx]\n        bbbbbb|"))
+
+  (it "measures a grid in a box at the state of its children"
+    (expect (vui-measure-test--box-after-click
+             :right
+             (vui-grid :columns 2 :width 8
+               (vui-measure-test--cell "x") (vui-text "b"))
+             "[x")
+            :to-equal "    [xxxx] b  |"))
+
+  (it "measures a box inside a flex at the state of its child"
+    (let ((vui-render-delay nil))
+      (vui-mount (vui-component 'vui-measure-test-box-in-flex)
+                 "*measure-box*")
+      (unwind-protect
+          (with-current-buffer "*measure-box*"
+            (vui-measure-test--click "[t")
+            (expect (nth 1 (vui-measure-test--lines))
+                    :to-equal "        [tttt] |"))
+        (kill-buffer "*measure-box*")))))
+
 (describe "vui--measure-block"
   (it "measures a string as a one-line block"
     (expect (vui--measure-block "hello") :to-equal '(("hello") . 5)))
