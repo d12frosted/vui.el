@@ -749,7 +749,8 @@
           (kill-buffer "*test-async1*")))))
 
   (it "returns pending then ready for async resolve"
-    (let ((result nil)
+    (let ((vui-render-delay nil)
+          (result nil)
           (render-count 0)
           (stored-resolve nil))
       (vui-defcomponent async-test-ready ()
@@ -1029,6 +1030,59 @@
                 (expect unmount-count :to-equal 1))
             (kill-buffer "*test-toggle*")))))))
 
+
+(describe "renders for use-async loads that settle"
+  (defvar vui-hooks-test--loads nil)
+  (defvar vui-hooks-test--renders 0)
+  (before-each
+    (setq vui-hooks-test--loads nil
+          vui-hooks-test--renders 0)
+    (vui-defcomponent async-many ()
+      :render (progn
+                (cl-incf vui-hooks-test--renders)
+                (vui-text
+                 (format "%d" (cl-loop
+                               for i below 5
+                               count (eq 'ready
+                                         (plist-get
+                                          (vui-use-async i
+                                            (lambda (resolve _)
+                                              (push resolve
+                                                    vui-hooks-test--loads)))
+                                          :status)))))))
+    (save-window-excursion
+      (vui-mount (vui-component 'async-many) "*test-async-many*"))
+    (setq vui-hooks-test--renders 0))
+  (after-each
+    (kill-buffer "*test-async-many*"))
+
+  (it "is one in a batch"
+    (let ((vui-render-delay nil))
+      (vui-batch
+        (dolist (resolve vui-hooks-test--loads)
+          (funcall resolve t))
+        (expect vui-hooks-test--renders :to-equal 0))
+      (expect vui-hooks-test--renders :to-equal 1)
+      (expect (with-current-buffer "*test-async-many*" (buffer-string))
+              :to-equal "5")))
+
+  (it "is one after `vui-render-delay'"
+    ;; From another buffer, as a process sentinel runs
+    (with-temp-buffer
+      (let ((vui-render-delay 0.01))
+        (dolist (resolve vui-hooks-test--loads)
+          (funcall resolve t))
+        (expect vui-hooks-test--renders :to-equal 0)
+        (vui-test--wait-for-timers 0.03)
+        (expect vui-hooks-test--renders :to-equal 1)))
+    (expect (with-current-buffer "*test-async-many*" (buffer-string))
+            :to-equal "5"))
+
+  (it "is one each, right away, without a delay"
+    (let ((vui-render-delay nil))
+      (dolist (resolve vui-hooks-test--loads)
+        (funcall resolve t))
+      (expect vui-hooks-test--renders :to-equal 5))))
 
 (describe "use-interval"
   (it "runs BODY in the component, from the latest render, until it returns :stop"

@@ -314,6 +314,12 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   state variables get their initial values. The guide's
   hot-reload snippet also calls =vui-flush-sync= in the app's buffer,
   since from another buffer it re-renders nothing.
+- Loads of =vui-use-async= that settle together render once. Each one
+  rendered the tree on its own and at once, also in a =vui-batch=. They now
+  ask for a render as =vui-set-state= does: after =vui-render-delay=, and
+  with the rest of a batch. Code that reads the buffer right after it
+  calls =resolve= has to call =vui-flush-sync= first.
+
 - =vui-text= puts a keyword property on the text under its plain name,
   so =:help-echo "tip"= sets =help-echo= and shows a tooltip, as the
   guide says. Before, the text got a =:help-echo= property that Emacs

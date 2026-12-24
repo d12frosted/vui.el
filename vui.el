@@ -3460,10 +3460,7 @@ Returns a plist with :status, :data, and :error."
                           (plist-put new-entry :status 'ready)
                           (plist-put new-entry :data data)
                           (plist-put new-entry :process nil)
-                          ;; Trigger re-render (queued automatically when
-                          ;; a render is already in progress)
-                          (when root
-                            (vui--rerender-instance root)))))
+                          (vui--async-render root))))
              ;; Create reject callback
              (reject (lambda (error-msg)
                        (when (and (buffer-live-p buffer)
@@ -3472,10 +3469,7 @@ Returns a plist with :status, :data, and :error."
                          (plist-put new-entry :status 'error)
                          (plist-put new-entry :error error-msg)
                          (plist-put new-entry :process nil)
-                         ;; Trigger re-render (queued automatically when
-                         ;; a render is already in progress)
-                         (when root
-                           (vui--rerender-instance root))))))
+                         (vui--async-render root)))))
         ;; Store entry immediately (so it's available for caching)
         (puthash async-id new-entry cache)
         ;; Call loader with resolve/reject callbacks
@@ -3492,6 +3486,15 @@ Returns a plist with :status, :data, and :error."
         (list :status (plist-get new-entry :status)
               :data (plist-get new-entry :data)
               :error (plist-get new-entry :error)))))))
+
+(defun vui--async-render (root)
+  "Ask for a render of ROOT, the root of a component whose load settled.
+As a state change does: with the rest of a `vui-batch', and after
+`vui-render-delay', so loads that settle together render once.  Without
+a delay it renders now, or after the render that runs now."
+  (when root
+    (let ((vui--root-instance root))
+      (vui--schedule-render))))
 
 (defun vui--cleanup-instance-asyncs (instance)
   "Cancel all pending async processes for INSTANCE."
