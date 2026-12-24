@@ -13,6 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         emacs_version:
+          - '29.1'
+          - '29.4'
           - '30.2'
           - snapshot
 
