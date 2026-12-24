@@ -334,6 +334,11 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   props, so the component got no children. Like the stacks, it drops
   nil children and splices in lists. Passing children both this way
   and as a non-nil =:children= signals an error.
+- A row of =vui-list= keeps the =:key= it has when the list has no key
+  function. The item itself took its place, so a row whose item changed
+  was a new component and lost its state. A key function still sets the
+  key of each row.
+
 - Deleting all the text of a field that ends a stream item keeps the
   item's end after the field. Before, it stayed at the start of the
   field, before the padding that takes the place of the text: an
