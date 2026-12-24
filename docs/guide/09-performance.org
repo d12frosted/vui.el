@@ -93,6 +93,8 @@ stable =:key=, and a change to one item only re-renders that item.
 A few things to know:
 
 - An explicit =:should-update= always wins over =:memo=.
+- A context counts too, for =:memo= and =:should-update= alike: a
+  component renders again when a context it reads has a new value.
 - =:children= counts as a prop. A memo component wrapping nested content
   re-renders whenever its parent does, because the child vnodes are
   rebuilt fresh each render. =:memo= pays off for leaf-ish components

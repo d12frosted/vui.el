@@ -240,4 +240,94 @@ theme reader."
           (expect (buffer-substring-no-properties start end)
                   :to-equal "theme light"))))))
 
+(describe "a context read by a component that skips renders"
+  (before-each
+    (vui-defcontext memo-theme 'light)
+    (vui-defcomponent context-memo-leaf ()
+      :memo t
+      :render (vui-text (format "leaf=%s" (use-memo-theme))))
+    (vui-defcomponent context-memo-parent ()
+      :memo t
+      :render (vui-component 'context-memo-leaf))
+    (vui-defcomponent context-never-updates ()
+      :should-update nil
+      :render (vui-text (format "leaf=%s" (use-memo-theme))))
+    (vui-defcomponent context-memo-app (theme type)
+      :render (memo-theme-provider theme (vui-component type)))
+    (vui-defcomponent context-memo-flex (theme)
+      :render (memo-theme-provider theme
+                (vui-flex :width 40 :justify :end
+                  (vui-component 'context-memo-leaf)))))
+
+  (dolist (incremental '(nil t))
+    (dolist (type '(context-memo-leaf context-memo-parent
+                                      context-never-updates))
+      (it (format "shows its new value (%s, incremental %s)" type incremental)
+        (let* ((vui-incremental-render incremental)
+               (instance (save-window-excursion
+                           (vui-mount (vui-component 'context-memo-app
+                                                     :theme 'light :type type)
+                                      "*test-context-memo*"))))
+          (unwind-protect
+              (with-current-buffer "*test-context-memo*"
+                (expect (buffer-string) :to-equal "leaf=light")
+                (dolist (theme '(dark light))
+                  (vui-set-props instance :theme theme)
+                  (expect (buffer-string)
+                          :to-equal (format "leaf=%s" theme))))
+            (kill-buffer "*test-context-memo*"))))))
+
+  (it "renders again when only the face of a string changed"
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component
+                                  'context-memo-app :type 'context-memo-leaf
+                                  :theme (propertize "x" 'face 'bold))
+                                 "*test-context-memo*"))))
+      (unwind-protect
+          (with-current-buffer "*test-context-memo*"
+            (vui-set-props instance :theme (propertize "x" 'face 'italic))
+            (goto-char (1- (point-max)))
+            (expect (ensure-list (get-text-property (point) 'face))
+                    :to-equal '(italic)))
+        (kill-buffer "*test-context-memo*"))))
+
+  (it "is laid out for the width of its new value"
+    (let ((instance (save-window-excursion
+                      (vui-mount (vui-component 'context-memo-flex :theme 'a)
+                                 "*test-context-memo*"))))
+      (unwind-protect
+          (with-current-buffer "*test-context-memo*"
+            (vui-set-props instance :theme 'much-longer)
+            (expect (buffer-substring-no-properties (point-min) (point-max))
+                    :to-equal (string-pad "leaf=much-longer" 40 nil t)))
+        (kill-buffer "*test-context-memo*"))))
+
+  (it "still skips the render when the value stays"
+    (let ((renders 0))
+      (vui-defcomponent context-memo-counted ()
+        :memo t
+        :render (progn (cl-incf renders)
+                       (vui-text (format "leaf=%s" (use-memo-theme)))))
+      (vui-defcomponent context-memo-host (theme n)
+        :render (vui-vstack
+                 (vui-text (format "%s" n))
+                 (memo-theme-provider theme
+                   (vui-component 'context-memo-counted))))
+      (dolist (incremental '(nil t))
+        (let* ((vui-incremental-render incremental)
+               (instance (save-window-excursion
+                           (vui-mount (vui-component 'context-memo-host
+                                                     :theme 'light :n 1)
+                                      "*test-context-memo*"))))
+          (unwind-protect
+              (progn
+                (setq renders 0)
+                (vui-set-props instance :n 2)
+                (vui-set-props instance :n 3)
+                (expect renders :to-equal 0)
+                ;; It remembers what it read through the renders it skipped
+                (vui-set-props instance :theme 'dark)
+                (expect renders :to-equal 1))
+            (kill-buffer "*test-context-memo*")))))))
+
 ;;; vui-context-test.el ends here

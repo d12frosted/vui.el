@@ -229,6 +229,10 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   whose faces were ignored until now starts showing them. In pixel
   mode a truncated label is measured with those faces.
 
+- A =:memo= or =:should-update= component renders again when a context it
+  reads changes. Props and state do not tell that, so it kept the text of
+  the old value until something else rendered it.
+
 - In pixel mode, truncated text fits its width in a
   =variable-pitch-mode= or =text-scale-mode= buffer. Truncation used
   the built-in =truncate-string-pixelwise=, which measured in the
