@@ -2306,6 +2306,8 @@
 (describe ":width `window' resolution"
   ;; `window' must measure the window showing the buffer being rendered,
   ;; not whichever window happens to be selected (#153).
+  ;; Emacs 32 refuses to resize the batch frame, so the specs split it
+  ;; at whatever width it has.
   (before-each (delete-other-windows))
   (after-each (delete-other-windows))
 
@@ -2315,9 +2317,10 @@
         :render (vui-flex :width 'window
                   (vui-flex-item :grow 1
                     (lambda (width) (vui-text (make-string width ?x))))))
-      (set-frame-width nil 100)
-      (let* ((left (selected-window))
-             (right (split-window left 70 t)))
+      (let* ((window-min-width 2)
+             (left (selected-window))
+             (right (split-window left 6 t)))
+        (expect (window-width left) :not :to-equal (window-width right))
         (set-window-buffer left (get-buffer-create "*test-ww-other*"))
         (set-window-buffer right (get-buffer-create "*test-ww*"))
         (select-window left)
@@ -2341,9 +2344,10 @@
                                      (vui-flex-item :grow 1
                                        (lambda (width)
                                          (vui-text (make-string width ?x)))))))))
-      (set-frame-width nil 100)
-      (let* ((left (selected-window))
-             (right (split-window left 70 t)))
+      (let* ((window-min-width 2)
+             (left (selected-window))
+             (right (split-window left 6 t)))
+        (expect (window-width left) :not :to-equal (window-width right))
         (set-window-buffer left (get-buffer-create "*test-ww2-other*"))
         (set-window-buffer right (get-buffer-create "*test-ww2*"))
         (select-window left)
@@ -2367,7 +2371,6 @@
         :render (vui-flex :width 'window
                   (vui-flex-item :grow 1
                     (lambda (width) (vui-text (make-string width ?x))))))
-      (set-frame-width nil 100)
       (unwind-protect
           (progn
             (vui-mount (vui-component 'flex-window-hidden) "*test-ww3*")
