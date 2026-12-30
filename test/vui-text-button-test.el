@@ -254,6 +254,37 @@
       (vui-backward 1)
       (expect (button-get (button-at (point)) :vui-tag) :to-equal "two"))))
 
+(describe "navigation with `vui-navigation-wrap' off"
+  (it "stays on the last and the first element"
+    (with-temp-buffer
+      (vui-render (vui-vstack (vui-button "one" :on-click #'ignore)
+                              (vui-button "two" :on-click #'ignore))
+                  (current-buffer))
+      (setq-local vui-navigation-wrap nil)
+      (goto-char (point-min))
+      (vui-forward 1)
+      (expect (button-get (button-at (point)) :vui-tag) :to-equal "two")
+      (expect (vui-forward 1) :to-throw 'user-error)
+      (expect (button-get (button-at (point)) :vui-tag) :to-equal "two")
+      (vui-backward 1)
+      (expect (button-get (button-at (point)) :vui-tag) :to-equal "one")
+      (expect (vui-backward 1) :to-throw 'user-error)
+      (expect (vui-forward 5) :to-throw 'user-error)
+      (expect (button-get (button-at (point)) :vui-tag) :to-equal "one")))
+
+  (it "stays off when a component is mounted into the buffer"
+    (vui-defcomponent tb-no-wrap ()
+      :render (vui-button "one" :on-click #'ignore))
+    (with-current-buffer (get-buffer-create "*tb-no-wrap*")
+      (unwind-protect
+          (progn
+            (setq-local vui-navigation-wrap nil)
+            (vui-mount (vui-component 'tb-no-wrap) "*tb-no-wrap*")
+            (expect (buffer-local-value 'vui-navigation-wrap
+                                        (get-buffer "*tb-no-wrap*"))
+                    :to-be nil))
+        (kill-buffer "*tb-no-wrap*")))))
+
 (describe "a text button the host puts in the text"
   ;; A host such as a chat buffer puts its own `button.el' buttons in a
   ;; `vui-text'.  Such a button has no path and no identity, so a render

@@ -460,6 +460,8 @@ loses the buffer's point the same way.
 
 Interactive primitives (buttons, fields, checkboxes, selects) support =TAB= /
 =S-TAB= keyboard navigation. An element that starts in invisible text is skipped.
+Navigation wraps around the buffer. Set =vui-navigation-wrap= to nil, also
+buffer-locally, to stop at the first and last element instead.
 
 ** vui-text
 

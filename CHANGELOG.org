@@ -7,6 +7,12 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 
 * Unreleased
 
+** Added
+
+- =vui-navigation-wrap=: set it to nil to have =TAB= and =S-TAB= stop at
+  the last and the first element instead of wrapping around the buffer.
+  The default wraps, as before.
+
 ** Fixed
 
 - =TAB= and =S-TAB= skip a button or field that starts in invisible
