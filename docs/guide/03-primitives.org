@@ -115,7 +115,7 @@ Inserts whitespace:
 
 * Interactive Elements
 
-All interactive elements (buttons, fields, checkboxes, selects) support keyboard navigation with =TAB= / =S-TAB= to move between them.
+All interactive elements (buttons, fields, checkboxes, selects) support keyboard navigation with =TAB= / =S-TAB= to move between them. Elements that start in invisible text are skipped.
 
 ** =vui-button= - Clickable Button
 

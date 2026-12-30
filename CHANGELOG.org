@@ -7,6 +7,13 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
 
 * Unreleased
 
+** Fixed
+
+- =TAB= and =S-TAB= skip a button or field that starts in invisible
+  text. It cannot be seen, and the command loop usually moves point to
+  visible text, so =TAB= seemed to stop on nothing and =S-TAB= could stay on
+  the same line for good.
+
 * v1.5.0 - 2026-12-24
 
 ** Added

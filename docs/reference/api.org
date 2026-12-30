@@ -459,7 +459,7 @@ loses the buffer's point the same way.
 * Primitives
 
 Interactive primitives (buttons, fields, checkboxes, selects) support =TAB= /
-=S-TAB= keyboard navigation.
+=S-TAB= keyboard navigation. An element that starts in invisible text is skipped.
 
 ** vui-text
 
