@@ -272,6 +272,18 @@
       (expect (vui-forward 5) :to-throw 'user-error)
       (expect (button-get (button-at (point)) :vui-tag) :to-equal "one")))
 
+  (it "signals in a buffer without elements"
+    (with-temp-buffer
+      (vui-render (vui-text "plain") (current-buffer))
+      (goto-char (point-min))
+      (vui-forward 1)
+      (vui-backward 1)
+      (expect (point) :to-equal (point-min))
+      (setq-local vui-navigation-wrap nil)
+      (expect (vui-forward 1) :to-throw 'user-error '("No next element"))
+      (expect (vui-backward 1) :to-throw 'user-error '("No previous element"))
+      (expect (point) :to-equal (point-min))))
+
   (it "stays off when a component is mounted into the buffer"
     (vui-defcomponent tb-no-wrap ()
       :render (vui-button "one" :on-click #'ignore))
