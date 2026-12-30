@@ -544,6 +544,28 @@ Triggers a re-render of the mounted component with current state."
     (when vui--mounted-root
       (vui--schedule-render))))
 
+(defcustom vui-navigation-wrap t
+  "Whether `vui-forward' and `vui-backward' wrap around the buffer.
+When it is nil, they signal a `user-error' when there is no element to
+move to, and point stays where it is.
+
+It is read in the current buffer, so a host can set it there with
+`setq-local'.  It stays when the buffer changes its major mode, as
+mounting a component into it does."
+  :type 'boolean
+  :group 'vui)
+
+;; A mount may set the major mode, which kills other local variables
+(put 'vui-navigation-wrap 'permanent-local t)
+
+(defun vui--navigation-index (index len)
+  "Return INDEX as an index into LEN elements, for navigation.
+When there is no element at INDEX, wrap around or signal a `user-error',
+depending on `vui-navigation-wrap'."
+  (cond ((or vui-navigation-wrap (< -1 index len)) (mod index len))
+        ((< index 0) (user-error "No previous element"))
+        (t (user-error "No next element"))))
+
 (defun vui--tabable-positions ()
   "Sorted start positions of interactive elements reachable by TAB.
 Elements whose `:vui-tab-order' is -1 are skipped (matching the old
@@ -561,10 +583,11 @@ they cannot be seen, and the command loop usually moves point off them."
 
 (defun vui-forward (&optional n)
   "Move point to the Nth next interactive element (button or field).
-Movement wraps around the buffer, and a negative N moves backward.  This
-is vui's unified replacement for `widget-forward': it stops on text
-buttons (vui buttons, checkboxes, selects) as well as editable fields.
-Interactively, N is the prefix argument."
+Movement wraps around the buffer, unless `vui-navigation-wrap' is nil,
+and a negative N moves backward.  This is vui's unified replacement for
+`widget-forward': it stops on text buttons (vui buttons, checkboxes,
+selects) as well as editable fields.  Interactively, N is the prefix
+argument."
   (interactive "p")
   (let ((n (or n 1)))
     (if (< n 0)
@@ -575,13 +598,14 @@ Interactively, N is the prefix argument."
                  (i (or (seq-position positions (point)
                                       (lambda (p pt) (> p pt)))
                         len))
-                 (idx (mod (+ i (1- n)) len)))
+                 (idx (vui--navigation-index (+ i (1- n)) len)))
             (goto-char (nth idx positions))))))))
 
 (defun vui-backward (&optional n)
   "Move point to the Nth previous interactive element (button or field).
-Movement wraps around the buffer, and a negative N moves forward.  See
-`vui-forward'.  Interactively, N is the prefix argument."
+Movement wraps around the buffer, unless `vui-navigation-wrap' is nil,
+and a negative N moves forward.  See `vui-forward'.  Interactively, N is
+the prefix argument."
   (interactive "p")
   (let ((n (or n 1)))
     (if (< n 0)
@@ -592,7 +616,7 @@ Movement wraps around the buffer, and a negative N moves forward.  See
                  (pt (point))
                  (below (seq-filter (lambda (p) (< p pt)) positions))
                  (i (if below (1- (length below)) -1))
-                 (idx (mod (- i (1- n)) len)))
+                 (idx (vui--navigation-index (- i (1- n)) len)))
             (goto-char (nth idx positions))))))))
 
 (defun vui-field-activate (pos &optional event)
