@@ -593,7 +593,8 @@ argument."
     (if (< n 0)
         (vui-backward (- n))
       (let ((positions (vui--tabable-positions)))
-        (when positions
+        (if (null positions)
+            (unless vui-navigation-wrap (user-error "No next element"))
           (let* ((len (length positions))
                  (i (or (seq-position positions (point)
                                       (lambda (p pt) (> p pt)))
@@ -611,7 +612,8 @@ the prefix argument."
     (if (< n 0)
         (vui-forward (- n))
       (let ((positions (vui--tabable-positions)))
-        (when positions
+        (if (null positions)
+            (unless vui-navigation-wrap (user-error "No previous element"))
           (let* ((len (length positions))
                  (pt (point))
                  (below (seq-filter (lambda (p) (< p pt)) positions))
