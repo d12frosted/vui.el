@@ -493,6 +493,30 @@ SPEC is (INSTANCE COMPONENT).  Undo starts out enabled and empty."
     (goto-char (+ (widget-field-start widget) (length (widget-value widget))))
     (vui-undo--type-here text)))
 
+(describe "undo in a buffer after a mount"
+  (it "stays off when the host turned it off"
+    (let ((buf (generate-new-buffer "*vui-undo-off*")))
+      (unwind-protect
+          (with-current-buffer buf
+            (buffer-disable-undo)
+            (vui-defcomponent undo-mount-off () :render (vui-text "text"))
+            (vui-mount (vui-component 'undo-mount-off) (buffer-name buf) t)
+            (expect buffer-undo-list :to-be t)
+            ;; A second mount takes the place of the first one.
+            (vui-mount (vui-component 'undo-mount-off) (buffer-name buf) t)
+            (expect buffer-undo-list :to-be t))
+        (kill-buffer buf))))
+
+  (it "is on and empty otherwise"
+    (let ((buf (generate-new-buffer "*vui-undo-on*")))
+      (unwind-protect
+          (with-current-buffer buf
+            (insert "old")
+            (vui-defcomponent undo-mount-on () :render (vui-text "text"))
+            (vui-mount (vui-component 'undo-mount-on) (buffer-name buf) t)
+            (expect buffer-undo-list :to-be nil))
+        (kill-buffer buf)))))
+
 (describe "undo after the buffer renders again"
   (dolist (delay '(nil 0.01))
     (it (format "walks back what was typed in controlled fields (delay %s)"
