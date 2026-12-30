@@ -547,11 +547,15 @@ Triggers a re-render of the mounted component with current state."
 (defun vui--tabable-positions ()
   "Sorted start positions of interactive elements reachable by TAB.
 Elements whose `:vui-tab-order' is -1 are skipped (matching the old
-widget behaviour)."
+widget behaviour), and so are elements that start in invisible text:
+they cannot be seen, and the command loop usually moves point off them."
   (sort (delq nil
               (mapcar (lambda (elt)
-                        (unless (eql (vui--elt-get elt :vui-tab-order) -1)
-                          (car (vui-element-bounds elt))))
+                        (let ((start (car (vui-element-bounds elt))))
+                          (and start
+                               (not (eql (vui--elt-get elt :vui-tab-order) -1))
+                               (not (invisible-p start))
+                               start)))
                       (vui--collect-widgets)))
         #'<))
 

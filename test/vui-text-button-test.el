@@ -228,6 +228,22 @@
       ;; "skip" is not tabbable, so we land on "b"
       (expect (button-get (button-at (point)) :vui-tag) :to-equal "b")))
 
+  (it "skips buttons that start in invisible text"
+    ;; The button cannot be seen, and the command loop usually moves
+    ;; point to visible text, so TAB would seem to do nothing.
+    (with-temp-buffer
+      (vui-render (vui-vstack (vui-button "a" :on-click #'ignore)
+                              (vui-button "hidden" :on-click #'ignore)
+                              (vui-button "b" :on-click #'ignore))
+                  (current-buffer))
+      (goto-char (point-min))
+      (search-forward "[hidden]")
+      (let ((inhibit-read-only t))
+        (put-text-property (match-beginning 0) (1+ (point)) 'invisible t))
+      (goto-char (point-min))
+      (vui-forward 1)
+      (expect (button-get (button-at (point)) :vui-tag) :to-equal "b")))
+
   (it "moves backward and wraps"
     (with-temp-buffer
       (vui-render (vui-vstack (vui-button "one" :on-click #'ignore)
