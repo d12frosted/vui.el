@@ -13681,7 +13681,9 @@ RESIZE is as in `vui--mount-root', which calls this when BUF is free."
       ;; Outside the `buffer-undo-list' binding: leave the list empty, as
       ;; `widget-setup' did before the render stopped recording.
       (when (buffer-live-p buf)
-        (setq buffer-undo-list nil)))
+        ;; Undo that the host turned off stays off.
+        (when (listp buffer-undo-list)
+          (setq buffer-undo-list nil))))
     instance))
 
 (defun vui-mount-inline (component-vnode &optional position)

@@ -18,6 +18,9 @@ The format is based on [[https://keepachangelog.com/en/1.1.0/][Keep a Changelog]
   kept like point on plain text when its component renders again. It
   went to the start of the component.
 
+- =vui-mount= leaves undo off in a buffer where the host turned it off,
+  as an inline mount does. It turned undo back on.
+
 * v1.5.0 - 2026-12-24
 
 ** Added
