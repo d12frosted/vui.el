@@ -600,7 +600,11 @@ argument."
                                       (lambda (p pt) (> p pt)))
                         len))
                  (idx (vui--navigation-index (+ i (1- n)) len)))
-            (goto-char (nth idx positions))))))))
+            (goto-char (nth idx positions))
+            ;; The element can follow invisible text.  The command loop
+            ;; would move point off it then, as text inserted there would
+            ;; be invisible too.
+            (setq disable-point-adjustment t)))))))
 
 (defun vui-backward (&optional n)
   "Move point to the Nth previous interactive element (button or field).
@@ -619,7 +623,9 @@ the prefix argument."
                  (below (seq-filter (lambda (p) (< p pt)) positions))
                  (i (if below (1- (length below)) -1))
                  (idx (vui--navigation-index (- i (1- n)) len)))
-            (goto-char (nth idx positions))))))))
+            (goto-char (nth idx positions))
+            ;; As in `vui-forward'
+            (setq disable-point-adjustment t)))))))
 
 (defun vui-field-activate (pos &optional event)
   "Invoke the editable field at POS, also when POS is at its end.
